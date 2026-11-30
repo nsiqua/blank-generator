@@ -478,7 +478,7 @@ class TestServerAPI(unittest.TestCase):
             n_tris = struct.unpack("<I", data[80:84])[0]
             self.assertGreater(n_tris, 100)
 
-    def test_deploy_to_engraver_and_error_paths(self) -> None:
+    def test_deploy_to_customizer_and_error_paths(self) -> None:
         # Ensure uploaded sculpture is active
         code, _, _ = self._req(
             "POST",
@@ -488,12 +488,12 @@ class TestServerAPI(unittest.TestCase):
         )
         self.assertEqual(code, 200)
 
-        # Deploy to temporary mocked base-engraver directory
+        # Deploy to temporary mocked pet-urn-customizer directory
         with tempfile.TemporaryDirectory() as tmpdir:
-            with mock.patch.object(generator, "BASE_ENGRAVER_DIR", Path(tmpdir)):
+            with mock.patch.object(generator, "PET_URN_CUSTOMIZER_DIR", Path(tmpdir)):
                 code, _, body = self._req(
                     "POST",
-                    "/api/deploy-to-engraver",
+                    "/api/deploy-to-customizer",
                     body={
                         "source": "uploaded",
                         "breedName": "../../Evil Name",

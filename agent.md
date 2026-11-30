@@ -10,7 +10,7 @@
 |---|---|---|
 | `hollowing.py` | 3D Voxelization & SurfaceNets Engine | Triangle rasterization, solid hole filling, `-0.5 * pitch` calibrated EDT hollowing, single main-cavity connected-component filtering, bottom-cap throat clipping, parametric filler skirt generation, and vectorized Naive SurfaceNets extraction. |
 | `generator.py` | Core Blank & Lid Pipeline + Batch CLI | STL loading/recomputing normals, sculpture normalization (`normalize_sculpture`), ear/muzzle symmetry detection (`detect_face_azimuth_deg`), `BLANKv1` header formatting/parsing, base/lid transforms, `BlankEngine` singleton, and CLI/batch runner. |
-| `server.py` | Local HTTP Server (`:8001`) | Serves `index.html`, readiness/catalog metadata, binary STL uploads, tagged preview STLs, full-resolution STL downloads, deployment to `base-engraver` (`/api/deploy-to-engraver`), and deployment of Blank + Lid to `bambu-3mf-generator` (`/api/deploy-to-3mf-generator`). Hot-reloads `generator.py` while preserving `_ENGINE`. |
+| `server.py` | Local HTTP Server (`:8001`) | Serves `index.html`, readiness/catalog metadata, binary STL uploads, tagged preview STLs, full-resolution STL downloads, deployment to `pet-urn-customizer` (`/api/deploy-to-customizer`), and deployment of Blank + Lid to `bambu-3mf-generator` (`/api/deploy-to-3mf-generator`). Hot-reloads `generator.py` while preserving `_ENGINE`. |
 | `index.html` | Single-Page 3D Studio | Dark-mode UI with breed catalog + drag-drop STL upload, hollowing/alignment/lid controls, live capacity readouts, and Three.js Solid / X-Ray / Cross-Section cutaway viewport. |
 | `tests/test_generator.py` | Automated Test Suite | Unit and HTTP integration tests covering normalization, SDF hollowing, pocket removal, `BLANKv1` partition contract, lid scaling/clearance, and server API endpoints. |
 
@@ -26,7 +26,7 @@
 - All exported Complete Blanks **must** place `[Body (outer + filler + cavity)]` triangles **FIRST** (`[0 : body_tris]`), followed by `[Base with Screw2]` triangles **SECOND** (`[body_tris : body_tris + base_tris]`).
 - The 80-byte binary STL header **must** follow:
   `BLANKv1|cap_ml=<V0>|face_deg=<AZ>|body_tris=<N1>|base_tris=<N2>`
-- `Base with Screw2.stl` is transformed via `_transform_base_to_blank_space()` (`-90°` XY rotation, `+(128, 128, -z_min)`) to match `base-engraver/engraver.py`.
+- `Base with Screw2.stl` is transformed via `_transform_base_to_blank_space()` (`-90°` XY rotation, `+(128, 128, -z_min)`) to match `pet-urn-customizer/engraver.py`.
 
 ### 2.3 Preview Triangle Tagging (`a` attribute)
 - Full exports (`blank`, `lid`, `plate`) must keep the 2-byte STL attribute `a = 0`.

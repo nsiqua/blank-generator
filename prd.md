@@ -10,13 +10,13 @@
 ## 1. Overview & Vision
 **Pet Urn Blank Generator** automates the preparation of 3D-printable, hollow pet urn blanks and matching screw-cover lids from raw pet sculpture STL files. Previously, creating each breed blank required a multi-step manual workflow across Bambu Studio and Chitubox (scaling raw sculptures, merging `Model Filler.stl`, running 2.0 mm `Bottom through` hollowing, assembling with `Base with Screw2.stl`, and pairing `Bolt Flat (fixed).stl`).
 
-This application unifies that pipeline into a single local Python + Three.js studio and batch CLI that produces deterministic, `base-engraver`-compatible binary STL blanks (`BLANKv1` header contract) and matching screw lids in seconds.
+This application unifies that pipeline into a single local Python + Three.js studio and batch CLI that produces deterministic, `pet-urn-customizer`-compatible binary STL blanks (`BLANKv1` header contract) and matching screw lids in seconds.
 
 ---
 
 ## 2. Target Users & Use Cases
 - **Primary User (Maker / Catalog Operator):** Converts raw cat/dog breed sculptures (e.g., 15 cat breeds and 15 dog breeds) into hollowed, base-assembled blanks and matching lids without touching Bambu Studio or Chitubox.
-- **Downstream Consumer (`base-engraver`):** Consumes generated `<Breed>_Complete_Blank.stl` files with deterministic triangle partitioning (`[Body] -> [Base]`) and `BLANKv1` header metadata (`cap_ml`, `face_deg`, `body_tris`, `base_tris`) to support automatic weight scaling and front-aligned text engraving across all breeds.
+- **Downstream Consumer (`pet-urn-customizer` / Pet Urn Customizer):** Consumes generated `<Breed>_Complete_Blank.stl` files with deterministic triangle partitioning (`[Body] -> [Base]`) and `BLANKv1` header metadata (`cap_ml`, `face_deg`, `body_tris`, `base_tris`) to support automatic weight scaling and front-aligned text engraving across all breeds.
 
 ---
 
@@ -25,7 +25,7 @@ This application unifies that pipeline into a single local Python + Three.js stu
 ### 3.1 Input Handling & Reusable Component Defaults
 - **Raw Sculpture Input:** Select from auto-discovered breed folders (`CAT URNS` / `models/`) or upload any `.stl` via drag-and-drop.
 - **Pre-Hollowed Bypass:** Optional "Skip Hollowing" toggle for sculptures already hollowed externally.
-- **Mechanical Components:** Auto-loads `Base with Screw2.stl` (from `assets/` or sibling `base-engraver/`) and `Bolt Flat (fixed).stl` (from `assets/`), with custom STL overrides via UI upload and procedural manifold fallbacks for headless tests.
+- **Mechanical Components:** Auto-loads `Base with Screw2.stl` (from `assets/` or sibling `pet-urn-customizer/`) and `Bolt Flat (fixed).stl` (from `assets/`), with custom STL overrides via UI upload and procedural manifold fallbacks for headless tests.
 
 ### 3.2 Parametric Scaling, Alignment & Filler Bridging
 - Uniformly scales max XY footprint to `target_width_mm` (default `100.0 mm`), centers XY, grounds `Z_min = 0`, and sinks onto the base top shelf at `z_sink_mm` (default `10.104 mm`).
@@ -45,7 +45,7 @@ This application unifies that pipeline into a single local Python + Three.js stu
   1. `<Breed>_Complete_Blank.stl` (`BLANKv1` header, `[Body tris] + [Base tris]`)
   2. `<Breed>_Lid.stl` (`LIDv1` header)
   3. `<Breed>_Plate_With_Lid.stl` (Urn + Lid side-by-side on the build plate)
-  4. One-click **Send to Engraver** saving directly to `base-engraver/`.
+  4. One-click **Send to Customizer** saving directly to `pet-urn-customizer/`.
   5. One-click **Send to 3MF Generator** saving both Blank and Lid directly to `bambu-3mf-generator/models/`.
 
 ### 3.5 Interactive 3D Inspection (`index.html`)
@@ -64,5 +64,5 @@ This application unifies that pipeline into a single local Python + Three.js stu
 | `/api/upload?role=sculpture\|base\|lid` | `POST` | Binary STL upload (`application/octet-stream`, `X-Filename` header). |
 | `/api/preview` | `POST` | Returns fast tagged binary STL preview + geometry/capacity metadata headers. |
 | `/api/generate` | `POST` | Returns full-resolution Blank, Lid, or Plate binary STL. |
-| `/api/deploy-to-engraver` | `POST` | Exports full-resolution Blank directly to `base-engraver/`. |
+| `/api/deploy-to-customizer` | `POST` | Exports full-resolution Blank directly to `pet-urn-customizer/`. |
 | `/api/deploy-to-3mf-generator` | `POST` | Exports full-resolution Blank and Lid directly to `bambu-3mf-generator/models/`. |

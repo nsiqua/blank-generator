@@ -161,7 +161,8 @@ class Handler(BaseHTTPRequestHandler):
                 "uploadedSculpture": eng.uploaded_sculpture[0] if (ready and eng.uploaded_sculpture) else None,
                 "uploadedBase": eng.uploaded_base[0] if (ready and eng.uploaded_base) else None,
                 "uploadedLid": eng.uploaded_lid[0] if (ready and eng.uploaded_lid) else None,
-                "engraverDir": str(gen.BASE_ENGRAVER_DIR),
+                "customizerDir": str(gen.PET_URN_CUSTOMIZER_DIR),
+                "engraverDir": str(gen.PET_URN_CUSTOMIZER_DIR),
                 "bambu3mfDir": str(gen.BAMBU_3MF_GEN_DIR),
                 "defaults": {
                     "targetWidthMm": gen.DEFAULT_TARGET_WIDTH_MM,
@@ -190,6 +191,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path not in (
             "/api/preview",
             "/api/generate",
+            "/api/deploy-to-customizer",
             "/api/deploy-to-engraver",
             "/api/deploy-to-3mf-generator",
         ):
@@ -214,14 +216,14 @@ class Handler(BaseHTTPRequestHandler):
                 res = gen.generate_blank(**params, export_mode=export_mode, preview=False)
                 return self._send(200, res["stl_bytes"], "model/stl", _metadata_headers(res))
 
-            if parsed.path == "/api/deploy-to-engraver":
+            if parsed.path in ("/api/deploy-to-customizer", "/api/deploy-to-engraver"):
                 res = gen.generate_blank(**params, export_mode="blank", preview=False)
                 safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(res["filename"]).name)
-                engraver_root = gen.BASE_ENGRAVER_DIR.resolve()
-                if not engraver_root.exists():
-                    return self._error(404, f"base-engraver workspace not found at {engraver_root}")
-                dest = (engraver_root / safe_name).resolve()
-                if dest.parent != engraver_root:
+                customizer_root = gen.PET_URN_CUSTOMIZER_DIR.resolve()
+                if not customizer_root.exists():
+                    return self._error(404, f"Pet Urn Customizer workspace not found at {customizer_root}")
+                dest = (customizer_root / safe_name).resolve()
+                if dest.parent != customizer_root:
                     return self._error(400, "Invalid destination path.")
                 dest.write_bytes(res["stl_bytes"])
                 return self._json(200, {

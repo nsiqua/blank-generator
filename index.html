@@ -302,7 +302,7 @@
   </div>
   <div class="row2">
     <button id="dlPlateBtn">Download Plate</button>
-    <button id="deployBtn" class="secondary">Send to Engraver</button>
+    <button id="deployBtn" class="secondary">Send to Customizer</button>
   </div>
   <div class="row2">
     <button id="deploy3mfBtn" style="background:#00ae42; color:#fff;">Send to 3MF (:8002)</button>
@@ -682,22 +682,22 @@ async function runDownload(exportMode) {
   setBusy(false);
 }
 
-async function deployToEngraver() {
+async function deployToCustomizer() {
   if (currentSource === "catalog" && !catalogSelect.value) {
     setStatus("Select a breed or upload an STL first.", true);
     return;
   }
   setBusy(true);
-  setStatus("Generating full-resolution Blank and copying to base-engraver…");
+  setStatus("Generating full-resolution Blank and copying to Pet Urn Customizer…");
   try {
-    const res = await fetch("/api/deploy-to-engraver", {
+    const res = await fetch("/api/deploy-to-customizer", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(buildPayload()),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || res.statusText);
-    setStatus(`Deployed ${data.filename} (${data.sizeMb} MB) to base-engraver!`, "ok");
+    setStatus(`Deployed ${data.filename} (${data.sizeMb} MB) to Pet Urn Customizer!`, "ok");
   } catch (e) {
     setStatus(e.message, "err");
   }
@@ -857,7 +857,7 @@ $("previewBtn").addEventListener("click", runPreview);
 $("dlBlankBtn").addEventListener("click", () => runDownload("blank"));
 $("dlLidBtn").addEventListener("click", () => runDownload("lid"));
 $("dlPlateBtn").addEventListener("click", () => runDownload("plate"));
-$("deployBtn").addEventListener("click", deployToEngraver);
+$("deployBtn").addEventListener("click", deployToCustomizer);
 $("deploy3mfBtn").addEventListener("click", deployTo3mfGenerator);
 
 // Poll startup readiness & load catalog

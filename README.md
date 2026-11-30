@@ -1,6 +1,6 @@
 # Pet Urn Blank Generator (`blank-generator`)
 
-Automated local 3D web studio and batch CLI for converting raw pet sculpture STL files into hollowed, base-assembled Pet Urn Blanks (`<Breed>_Complete_Blank.stl`) and matching Screw-Cover Lids (`<Breed>_Lid.stl`), ready for `base-engraver`.
+Automated local 3D web studio and batch CLI for converting raw pet sculpture STL files into hollowed, base-assembled Pet Urn Blanks (`<Breed>_Complete_Blank.stl`) and matching Screw-Cover Lids (`<Breed>_Lid.stl`), ready for `pet-urn-customizer` (**Pet Urn Customizer**).
 
 ## Features
 - **Automated End-to-End Pipeline:** Normalizes raw sculptures (`100 mm` footprint width by default), detects facial orientation, merges a parametric Model Filler frustum (`60 -> 34.12 × 50 mm`), hollows with `2.0 mm` wall thickness (`Bottom-Through` throat `Ø 55 mm`, main cavity connected component only), and assembles onto `Base with Screw2.stl`.
@@ -8,7 +8,7 @@ Automated local 3D web studio and batch CLI for converting raw pet sculpture STL
 - **Interactive Three.js Inspection (`http://127.0.0.1:8001`):**
   - Drag-and-drop raw `.stl` upload or breed catalog picker.
   - **Solid**, **X-Ray Cavity**, and live **Cross-Section Cutaway** (X/Y/Z slice plane slider) views.
-  - One-click **Send to Engraver** export directly into `base-engraver/`.
+  - One-click **Send to Customizer** export directly into `pet-urn-customizer/`.
   - One-click **Send to 3MF Generator (:8002)** export of both `<Breed>_Complete_Blank.stl` and `<Breed>_Lid.stl` directly into `bambu-3mf-generator/models/`.
 - **`BLANKv1` Contract:** Stamps measured ash chamber volume (`cap_ml`), `face_deg`, `body_tris`, and `base_tris` into the 80-byte STL header with deterministic `[Body] -> [Base]` triangle ordering.
 

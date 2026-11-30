@@ -2,7 +2,7 @@
 
 Automates the manual CAD pipeline (sculpture scaling, filler frustum bridging,
 3D SDF bottom-through hollowing, base assembly, and matching screw-lid sizing)
-and emits binary STLs compatible with `base-engraver` via the `BLANKv1` header.
+and emits binary STLs compatible with `pet-urn-customizer` via the `BLANKv1` header.
 
 All geometric units are millimetres (mm); volumes are in millilitres (mL = cm^3).
 """
@@ -33,13 +33,14 @@ from hollowing import (
 
 # ---------------------------------------------------------------- Constants & Paths
 WORKSPACE_DIR = Path(__file__).resolve().parent
-BASE_ENGRAVER_DIR = WORKSPACE_DIR.parent / "base-engraver"
+PET_URN_CUSTOMIZER_DIR = WORKSPACE_DIR.parent / "pet-urn-customizer"
+BASE_ENGRAVER_DIR = PET_URN_CUSTOMIZER_DIR
 BAMBU_3MF_GEN_DIR = WORKSPACE_DIR.parent / "bambu-3mf-generator"
 CATALOG_ROOT = Path(r"C:\Users\Kasutaja\Downloads\PET URNS 1\CAT URNS")
 
 DEFAULT_BASE_CANDIDATES = (
     WORKSPACE_DIR / "assets" / "Base with Screw2.stl",
-    BASE_ENGRAVER_DIR / "Base with Screw2.stl",
+    PET_URN_CUSTOMIZER_DIR / "Base with Screw2.stl",
     CATALOG_ROOT / "Base with Screw2.stl",
 )
 DEFAULT_LID_CANDIDATES = (
@@ -150,7 +151,7 @@ def records_to_stl_bytes(records: np.ndarray, header_text: str | bytes = "Blank 
 
 
 def format_blank_header(capacity_ml: float, face_deg: float, body_tris: int, base_tris: int) -> bytes:
-    """Format the 80-byte `BLANKv1` header contract consumed by `base-engraver`."""
+    """Format the 80-byte `BLANKv1` header contract consumed by `pet-urn-customizer`."""
     text = f"BLANKv1|cap_ml={capacity_ml:.1f}|face_deg={face_deg:.1f}|body_tris={body_tris}|base_tris={base_tris}"
     return text.encode("ascii", "replace")[:80].ljust(80, b" ")
 
