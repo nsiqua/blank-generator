@@ -1,0 +1,889 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pet Urn Blank Generator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #16181d;
+    --panel: #20232a;
+    --card: #181b21;
+    --deep: #121419;
+    --border: #2e333e;
+    --text: #e8e8ea;
+    --muted: #9aa0aa;
+    --accent: #4f8cff;
+    --accent2: #f97316;
+    --ok: #34d399;
+    --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, Segoe UI, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: grid;
+    grid-template-columns: 400px 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+  aside {
+    background: var(--panel);
+    padding: 18px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+  }
+  h1 { font-size: 19px; margin: 0 0 3px; }
+  p.sub { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+  label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 4px; }
+  input[type="text"], input[type="number"], select {
+    width: 100%;
+    padding: 8px 10px;
+    font-size: 13.5px;
+    border-radius: 7px;
+    border: 1px solid #3a3f4b;
+    background: #14161a;
+    color: var(--text);
+  }
+  .box {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .box-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .drop-zone {
+    border: 1.5px dashed #454c5c;
+    border-radius: 8px;
+    padding: 10px;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--muted);
+    background: var(--deep);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .drop-zone.drag { border-color: var(--accent); background: #192233; color: var(--text); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
+  .slider-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; }
+  .slider-head span:first-child { color: var(--muted); }
+  .slider-head span:last-child { font-weight: 600; color: var(--text); }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; margin: 1px 0; }
+  .check-row { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+  .cap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .cap-card { background: var(--deep); border: 1px solid #282c36; border-radius: 7px; padding: 7px 9px; }
+  .cap-label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.35px; }
+  .cap-num { font-size: 13.5px; font-weight: 600; color: var(--accent); margin-top: 2px; }
+  .cap-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  button {
+    padding: 10px 12px;
+    font-size: 13.5px;
+    border: 0;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text);
+    background: #343a46;
+  }
+  button.primary { background: var(--accent); color: #fff; }
+  button.secondary { background: #2d5a48; color: #eafff5; }
+  button.small { padding: 6px 9px; font-size: 12px; border-radius: 6px; }
+  button.active { background: var(--accent); color: #fff; }
+  button:disabled, input:disabled, select:disabled { opacity: 0.45; cursor: default; }
+  #status { font-size: 12.5px; min-height: 30px; color: var(--muted); line-height: 1.4; }
+  #status.err { color: var(--err); }
+  #status.ok { color: var(--ok); }
+  details { border: 1px solid var(--border); border-radius: 9px; background: var(--card); padding: 8px 12px; }
+  summary { font-size: 12px; font-weight: 600; color: var(--muted); cursor: pointer; user-select: none; }
+  details[open] summary { color: var(--text); margin-bottom: 9px; }
+  main { position: relative; height: 100vh; }
+  #view { width: 100%; height: 100%; display: block; }
+  .toolbar {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    pointer-events: none;
+  }
+  .toolbar-group {
+    pointer-events: auto;
+    background: rgba(24, 27, 33, 0.9);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 6px 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    backdrop-filter: blur(6px);
+  }
+  .cut-controls { display: none; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .cut-controls.visible { display: flex; }
+  .cut-controls select { width: auto; padding: 4px 7px; font-size: 12px; }
+  .cut-controls input[type="range"] { width: 140px; }
+  .note {
+    position: absolute;
+    left: 12px;
+    bottom: 10px;
+    font-size: 12px;
+    color: var(--muted);
+    background: rgba(22, 24, 29, 0.75);
+    padding: 4px 8px;
+    border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div>
+    <h1>Pet Urn Blank Generator</h1>
+    <p class="sub">Auto-scale raw sculptures, bridge paws with filler, hollow 2 mm bottom-through, and export Blanks + matching Lids.</p>
+  </div>
+
+  <div class="box">
+    <div class="box-title">
+      <span>1. Sculpture Input</span>
+      <span id="assetBadge" style="font-size:11px; color:var(--muted);">Loading…</span>
+    </div>
+    <div>
+      <label for="catalogSelect">Breed Catalog</label>
+      <select id="catalogSelect">
+        <option value="">— Select a breed or upload STL —</option>
+      </select>
+    </div>
+    <div class="drop-zone" id="dropZone">
+      <span id="dropZoneLabel">Drop raw <strong>.stl</strong> here or <strong>click to upload</strong></span>
+    </div>
+    <input type="file" id="fileInput" accept=".stl,.STL" hidden>
+    <div>
+      <label for="breedName">Output Breed Name</label>
+      <input type="text" id="breedName" value="Scottish_Fold" placeholder="Scottish_Fold">
+    </div>
+  </div>
+
+  <div class="box">
+    <div class="box-title"><span>2. Sizing &amp; Hollowing</span></div>
+    <div>
+      <div class="slider-head"><span>Footprint Width</span><span id="widthVal">100.0 mm</span></div>
+      <input type="range" id="targetWidth" min="70" max="150" step="0.5" value="100.0">
+    </div>
+    <div>
+      <div class="slider-head"><span>Wall Thickness (2.0 mm default)</span><span id="wallVal">2.0 mm</span></div>
+      <input type="range" id="wallThickness" min="1.2" max="4.0" step="0.1" value="2.0">
+    </div>
+    <div class="row2">
+      <div>
+        <div class="slider-head"><span>Blank Scale</span><span id="scaleVal">100%</span></div>
+        <input type="range" id="blankScale" min="0.50" max="1.50" step="0.01" value="1.00">
+      </div>
+      <div>
+        <label for="lidClearance">Lid XY Clearance (mm)</label>
+        <input type="number" id="lidClearance" min="-0.5" max="0.5" step="0.05" value="0.00">
+      </div>
+    </div>
+    <label class="check-row">
+      <input type="checkbox" id="includeFiller" checked>
+      <span>Merge Parametric Model Filler (60 → 34.1 × 50 mm)</span>
+    </label>
+    <label class="check-row">
+      <input type="checkbox" id="skipHollowing">
+      <span>Skip Hollowing (input STL is already hollowed)</span>
+    </label>
+  </div>
+
+  <details>
+    <summary>Advanced Alignment, Throat &amp; Filler Geometry</summary>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <div class="row3">
+        <div>
+          <label for="yawDeg">Yaw (°)</label>
+          <input type="number" id="yawDeg" min="-180" max="180" step="1" value="0">
+        </div>
+        <div>
+          <label for="offsetX">Offset X</label>
+          <input type="number" id="offsetX" min="-30" max="30" step="0.5" value="0">
+        </div>
+        <div>
+          <label for="offsetY">Offset Y</label>
+          <input type="number" id="offsetY" min="-30" max="30" step="0.5" value="0">
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label for="zSink">Base Z-Sink (mm)</label>
+          <input type="number" id="zSink" min="5" max="15" step="0.1" value="10.104">
+        </div>
+        <div>
+          <label for="throatDiam">Throat Ø (mm)</label>
+          <input type="number" id="throatDiam" min="35" max="60" step="0.5" value="55.0">
+        </div>
+      </div>
+      <div class="row3">
+        <div>
+          <label for="fillerBot">Filler Bot Ø</label>
+          <input type="number" id="fillerBot" min="40" max="80" step="1" value="60">
+        </div>
+        <div>
+          <label for="fillerTop">Filler Top Ø</label>
+          <input type="number" id="fillerTop" min="15" max="60" step="0.5" value="34.12">
+        </div>
+        <div>
+          <label for="fillerHeight">Filler H</label>
+          <input type="number" id="fillerHeight" min="20" max="90" step="1" value="50">
+        </div>
+      </div>
+      <div class="row2">
+        <div>
+          <label for="exportPitch">Export Voxel Pitch (mm)</label>
+          <input type="number" id="exportPitch" min="0.45" max="1.2" step="0.05" value="0.65">
+        </div>
+        <div>
+          <label for="targetWeight">Target Weight Override (kg)</label>
+          <input type="number" id="targetWeight" min="0" max="30" step="0.1" placeholder="Optional">
+        </div>
+      </div>
+      <div class="row2" style="padding-top:4px;">
+        <button type="button" class="small" id="uploadBaseBtn">Custom Base STL</button>
+        <button type="button" class="small" id="uploadLidBtn">Custom Lid STL</button>
+        <input type="file" id="baseFileInput" accept=".stl,.STL" hidden>
+        <input type="file" id="lidFileInput" accept=".stl,.STL" hidden>
+      </div>
+    </div>
+  </details>
+
+  <div class="cap-grid">
+    <div class="cap-card">
+      <div class="cap-label">Ash Chamber Capacity</div>
+      <div class="cap-num" id="capVal">— mL</div>
+      <div class="cap-sub" id="capOzVal">— fl oz</div>
+    </div>
+    <div class="cap-card">
+      <div class="cap-label">Ideal Pet Weight</div>
+      <div class="cap-num" id="weightVal">— kg</div>
+      <div class="cap-sub" id="weightLbsVal">at 44 mL/kg</div>
+    </div>
+    <div class="cap-card">
+      <div class="cap-label">Urn Blank Size</div>
+      <div class="cap-num" id="dimsVal" style="font-size:12.5px;">—</div>
+      <div class="cap-sub" id="faceVal">Face azimuth: —</div>
+    </div>
+    <div class="cap-card">
+      <div class="cap-label">Matching Lid Size</div>
+      <div class="cap-num" id="lidVal" style="font-size:12.5px;">—</div>
+      <div class="cap-sub" id="wallVolVal">Wall vol: —</div>
+    </div>
+  </div>
+
+  <button id="previewBtn" class="primary">Preview Blank &amp; Cavity</button>
+  <div class="row2">
+    <button id="dlBlankBtn">Download Blank</button>
+    <button id="dlLidBtn">Download Lid</button>
+  </div>
+  <div class="row2">
+    <button id="dlPlateBtn">Download Plate</button>
+    <button id="deployBtn" class="secondary">Send to Engraver</button>
+  </div>
+  <div class="row2">
+    <button id="deploy3mfBtn" style="background:#00ae42; color:#fff;">Send to 3MF (:8002)</button>
+    <button id="openBulk3mfBtn" type="button" onclick="window.open('http://localhost:8003','_blank')" style="background:#1e293b; border-color:#3b82f6; color:#93c5fd;">Bulk 3MF Studio (:8003)</button>
+  </div>
+  <div id="status">Initializing server…</div>
+</aside>
+
+<main>
+  <canvas id="view"></canvas>
+  <div class="toolbar">
+    <div class="toolbar-group">
+      <button class="small active" data-view="solid">Solid</button>
+      <button class="small" data-view="xray">X-Ray Cavity</button>
+      <button class="small" data-view="cut">Cross-Section</button>
+    </div>
+    <div class="toolbar-group cut-controls" id="cutControls">
+      <span>Slice:</span>
+      <select id="cutAxis">
+        <option value="z">Z (Horizontal)</option>
+        <option value="x" selected>X (Vertical Front)</option>
+        <option value="y">Y (Vertical Side)</option>
+      </select>
+      <input type="range" id="cutPos" min="0" max="100" value="52">
+      <span id="cutReadout">52%</span>
+    </div>
+    <div class="toolbar-group">
+      <button class="small" id="camFrontBtn">3/4 View</button>
+      <button class="small" id="camBottomBtn">Bottom Throat</button>
+      <button class="small" id="camTopBtn">Top</button>
+    </div>
+  </div>
+  <div class="note">220 × 220 mm build plate (10 mm squares). Left = Matching Lid, Right = Complete Urn Blank.</div>
+</main>
+
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const $ = (id) => document.getElementById(id);
+const statusEl = $("status");
+const catalogSelect = $("catalogSelect");
+const breedNameInput = $("breedName");
+
+let currentSource = "catalog";
+let currentViewMode = "solid";
+let modelGroup = null;
+let sceneBounds = new THREE.Box3(new THREE.Vector3(-100, -55, 0), new THREE.Vector3(85, 55, 150));
+
+function setStatus(msg, cls = "") {
+  statusEl.textContent = msg;
+  statusEl.className = cls;
+}
+
+function setBusy(b) {
+  document.querySelectorAll("aside button, aside select, aside input").forEach((el) => {
+    el.disabled = b;
+  });
+}
+
+// ---------- Three.js Z-Up Slicer Viewport with Local Clipping
+const canvas = $("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.localClippingEnabled = true;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x23262d);
+
+const camera = new THREE.PerspectiveCamera(36, 1, 1, 3000);
+camera.up.set(0, 0, 1);
+const controls = new OrbitControls(camera, canvas);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x3b404c, 1.55));
+const dir1 = new THREE.DirectionalLight(0xffffff, 1.7);
+dir1.position.set(80, 180, 160);
+scene.add(dir1);
+const dir2 = new THREE.DirectionalLight(0xcbe0ff, 0.7);
+dir2.position.set(-120, -140, -60);
+scene.add(dir2);
+
+const grid = new THREE.GridHelper(220, 22, 0x555a66, 0x363a43);
+grid.rotation.x = Math.PI / 2;
+scene.add(grid);
+
+const clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 9999);
+
+function setCamera(mode) {
+  if (mode === "bottom") {
+    controls.target.set(25, 0, 12);
+    camera.position.set(25, 120, -165);
+  } else if (mode === "top") {
+    controls.target.set(-10, 0, 40);
+    camera.position.set(-10, -5, 295);
+  } else {
+    controls.target.set(-5, 0, 58);
+    camera.position.set(45, 285, 130);
+  }
+  controls.update();
+}
+setCamera("front");
+
+function resize() {
+  const w = canvas.parentElement.clientWidth;
+  const h = canvas.parentElement.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+(function animate() {
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+})();
+
+// ---------- Parse Tagged Binary STL (split by 2-byte `attr`: 1=outer, 2=cavity, 3=base, 4=lid)
+function parseTaggedStl(buffer) {
+  const view = new DataView(buffer);
+  const count = view.getUint32(80, true);
+  const buckets = { 1: [], 2: [], 3: [], 4: [] };
+  let offset = 84;
+  for (let i = 0; i < count; i++) {
+    const attr = view.getUint16(offset + 48, true) || 1;
+    if (buckets[attr]) buckets[attr].push(offset);
+    offset += 50;
+  }
+  const geoms = {};
+  for (const tag of [1, 2, 3, 4]) {
+    const offs = buckets[tag];
+    if (!offs.length) continue;
+    const pos = new Float32Array(offs.length * 9);
+    const norm = new Float32Array(offs.length * 9);
+    for (let i = 0; i < offs.length; i++) {
+      const o = offs[i];
+      const nx = view.getFloat32(o, true);
+      const ny = view.getFloat32(o + 4, true);
+      const nz = view.getFloat32(o + 8, true);
+      for (let v = 0; v < 3; v++) {
+        const vo = o + 12 + v * 12;
+        const pIdx = i * 9 + v * 3;
+        pos[pIdx] = view.getFloat32(vo, true);
+        pos[pIdx + 1] = view.getFloat32(vo + 4, true);
+        pos[pIdx + 2] = view.getFloat32(vo + 8, true);
+        norm[pIdx] = nx;
+        norm[pIdx + 1] = ny;
+        norm[pIdx + 2] = nz;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+    g.computeBoundingBox();
+    geoms[tag] = g;
+  }
+  return geoms;
+}
+
+function updateClippingPlane() {
+  if (currentViewMode !== "cut") {
+    renderer.localClippingEnabled = false;
+    return;
+  }
+  renderer.localClippingEnabled = true;
+  const axis = $("cutAxis").value;
+  const pct = parseFloat($("cutPos").value) / 100.0;
+  $("cutReadout").textContent = `${Math.round(pct * 100)}%`;
+  const min = sceneBounds.min;
+  const max = sceneBounds.max;
+  if (axis === "z") {
+    const val = min.z + (max.z - min.z) * pct;
+    clipPlane.set(new THREE.Vector3(0, 0, -1), val);
+  } else if (axis === "x") {
+    const val = min.x + (max.x - min.x) * pct;
+    clipPlane.set(new THREE.Vector3(-1, 0, 0), val);
+  } else {
+    const val = min.y + (max.y - min.y) * pct;
+    clipPlane.set(new THREE.Vector3(0, -1, 0), val);
+  }
+}
+
+function applyMaterialsAndBuildGroup(geoms) {
+  if (modelGroup) {
+    scene.remove(modelGroup);
+    modelGroup.traverse((obj) => { if (obj.geometry) obj.geometry.dispose(); if (obj.material) obj.material.dispose(); });
+  }
+  modelGroup = new THREE.Group();
+  sceneBounds = new THREE.Box3();
+  const planes = currentViewMode === "cut" ? [clipPlane] : [];
+
+  const addPart = (tag, mat) => {
+    if (!geoms[tag]) return;
+    const m = new THREE.Mesh(geoms[tag], mat);
+    modelGroup.add(m);
+    sceneBounds.union(geoms[tag].boundingBox);
+  };
+
+  if (currentViewMode === "xray") {
+    addPart(1, new THREE.MeshStandardMaterial({
+      color: 0x3b82f6, roughness: 0.45, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    addPart(3, new THREE.MeshStandardMaterial({
+      color: 0x64748b, roughness: 0.5, transparent: true, opacity: 0.35, depthWrite: false,
+    }));
+    addPart(2, new THREE.MeshStandardMaterial({
+      color: 0xf97316, roughness: 0.45, side: THREE.DoubleSide,
+    }));
+    addPart(4, new THREE.MeshStandardMaterial({
+      color: 0x94a3b8, roughness: 0.5,
+    }));
+  } else if (currentViewMode === "cut") {
+    addPart(1, new THREE.MeshStandardMaterial({
+      color: 0x2d7ff9, roughness: 0.5, clippingPlanes: planes, side: THREE.FrontSide,
+    }));
+    addPart(1, new THREE.MeshStandardMaterial({
+      color: 0x9e5c4c, roughness: 0.7, clippingPlanes: planes, side: THREE.BackSide,
+    }));
+    addPart(2, new THREE.MeshStandardMaterial({
+      color: 0xb86f5c, roughness: 0.65, clippingPlanes: planes, side: THREE.DoubleSide,
+    }));
+    addPart(3, new THREE.MeshStandardMaterial({
+      color: 0x4b5563, roughness: 0.5, clippingPlanes: planes, side: THREE.DoubleSide,
+    }));
+    addPart(4, new THREE.MeshStandardMaterial({
+      color: 0x64748b, roughness: 0.5, clippingPlanes: planes, side: THREE.DoubleSide,
+    }));
+  } else {
+    addPart(1, new THREE.MeshStandardMaterial({ color: 0xe6e8ed, roughness: 0.52 }));
+    addPart(2, new THREE.MeshStandardMaterial({ color: 0xb86f5c, roughness: 0.7 }));
+    addPart(3, new THREE.MeshStandardMaterial({ color: 0xd9dde4, roughness: 0.55 }));
+    addPart(4, new THREE.MeshStandardMaterial({ color: 0xd0d5dd, roughness: 0.5 }));
+  }
+
+  scene.add(modelGroup);
+  updateClippingPlane();
+}
+
+let lastGeoms = null;
+
+function setViewMode(mode) {
+  currentViewMode = mode;
+  document.querySelectorAll("[data-view]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.view === mode);
+  });
+  $("cutControls").classList.toggle("visible", mode === "cut");
+  if (lastGeoms) applyMaterialsAndBuildGroup(lastGeoms);
+}
+
+document.querySelectorAll("[data-view]").forEach((btn) => {
+  btn.addEventListener("click", () => setViewMode(btn.dataset.view));
+});
+$("cutAxis").addEventListener("change", updateClippingPlane);
+$("cutPos").addEventListener("input", updateClippingPlane);
+$("camFrontBtn").addEventListener("click", () => setCamera("front"));
+$("camBottomBtn").addEventListener("click", () => setCamera("bottom"));
+$("camTopBtn").addEventListener("click", () => setCamera("top"));
+
+// ---------- Form & API Helpers
+function buildPayload(extra = {}) {
+  const tw = parseFloat($("targetWeight").value);
+  return {
+    source: currentSource,
+    catalogPath: currentSource === "catalog" ? catalogSelect.value : null,
+    breedName: breedNameInput.value.trim() || "Custom_Urn",
+    targetWidthMm: parseFloat($("targetWidth").value),
+    wallThicknessMm: parseFloat($("wallThickness").value),
+    blankScale: parseFloat($("blankScale").value),
+    lidClearanceMm: parseFloat($("lidClearance").value),
+    includeFiller: $("includeFiller").checked,
+    skipHollowing: $("skipHollowing").checked,
+    yawDeg: parseFloat($("yawDeg").value) || 0,
+    offsetXMm: parseFloat($("offsetX").value) || 0,
+    offsetYMm: parseFloat($("offsetY").value) || 0,
+    zSinkMm: parseFloat($("zSink").value),
+    throatDiamMm: parseFloat($("throatDiam").value),
+    fillerBottomDiamMm: parseFloat($("fillerBot").value),
+    fillerTopDiamMm: parseFloat($("fillerTop").value),
+    fillerHeightMm: parseFloat($("fillerHeight").value),
+    voxelPitchMm: parseFloat($("exportPitch").value),
+    targetWeightKg: Number.isFinite(tw) && tw > 0 ? tw : null,
+    ...extra,
+  };
+}
+
+function updateReadoutsFromHeaders(hdrs) {
+  const capMl = parseFloat(hdrs.get("X-Capacity-Ml") || "0");
+  const capOz = parseFloat(hdrs.get("X-Capacity-Oz") || "0");
+  const recKg = parseFloat(hdrs.get("X-Recommended-Weight-Kg") || "0");
+  const recLbs = parseFloat(hdrs.get("X-Recommended-Weight-Lbs") || "0");
+  const wallMl = parseFloat(hdrs.get("X-Wall-Volume-Ml") || "0");
+  const faceDeg = hdrs.get("X-Face-Azimuth-Deg") || "0";
+  const dims = hdrs.get("X-Dimensions") || "—";
+  const lidDims = hdrs.get("X-Lid-Dimensions") || "—";
+  const iso = hdrs.get("X-Isolated-Removed") || "0";
+
+  $("capVal").textContent = `${capMl.toFixed(1)} mL`;
+  $("capOzVal").textContent = `${capOz.toFixed(1)} fl oz`;
+  $("weightVal").textContent = `${recKg.toFixed(2)} kg`;
+  $("weightLbsVal").textContent = `${recLbs.toFixed(1)} lbs (44 mL/kg)`;
+  $("dimsVal").textContent = `${dims} mm`;
+  $("faceVal").textContent = `Face: ${faceDeg}° · pockets dropped: ${iso}`;
+  $("lidVal").textContent = `${lidDims} mm`;
+  $("wallVolVal").textContent = `Wall mat: ${wallMl.toFixed(1)} mL`;
+}
+
+async function runPreview() {
+  if (currentSource === "catalog" && !catalogSelect.value) {
+    setStatus("Select a breed from the catalog or drop an STL file first.", true);
+    return;
+  }
+  setBusy(true);
+  setStatus("Voxelizing, hollowing 2.0 mm bottom-through, and assembling blank…");
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildPayload()),
+    });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).error; } catch {}
+      throw new Error(msg);
+    }
+    updateReadoutsFromHeaders(res.headers);
+    const buf = await res.arrayBuffer();
+    lastGeoms = parseTaggedStl(buf);
+    applyMaterialsAndBuildGroup(lastGeoms);
+    setStatus(`Preview ready in ${((performance.now() - t0) / 1000).toFixed(1)} s. Switch between Solid / X-Ray / Cross-Section above.`, "ok");
+  } catch (e) {
+    setStatus(e.message, "err");
+  }
+  setBusy(false);
+}
+
+async function runDownload(exportMode) {
+  if (currentSource === "catalog" && !catalogSelect.value) {
+    setStatus("Select a breed or upload an STL first.", true);
+    return;
+  }
+  setBusy(true);
+  setStatus(`Generating full-resolution ${exportMode} STL…`);
+  const t0 = performance.now();
+  try {
+    const res = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildPayload({ exportMode })),
+    });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).error; } catch {}
+      throw new Error(msg);
+    }
+    updateReadoutsFromHeaders(res.headers);
+    const disp = res.headers.get("Content-Disposition") || "";
+    const match = /filename\*=UTF-8''([^;]+)/i.exec(disp);
+    const fileName = match ? decodeURIComponent(match[1]) : `Urn_${exportMode}.stl`;
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    setStatus(`Downloaded ${fileName} (${(blob.size / 1e6).toFixed(1)} MB) in ${((performance.now() - t0) / 1000).toFixed(1)} s.`, "ok");
+  } catch (e) {
+    setStatus(e.message, "err");
+  }
+  setBusy(false);
+}
+
+async function deployToEngraver() {
+  if (currentSource === "catalog" && !catalogSelect.value) {
+    setStatus("Select a breed or upload an STL first.", true);
+    return;
+  }
+  setBusy(true);
+  setStatus("Generating full-resolution Blank and copying to base-engraver…");
+  try {
+    const res = await fetch("/api/deploy-to-engraver", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildPayload()),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    setStatus(`Deployed ${data.filename} (${data.sizeMb} MB) to base-engraver!`, "ok");
+  } catch (e) {
+    setStatus(e.message, "err");
+  }
+  setBusy(false);
+}
+
+async function deployTo3mfGenerator() {
+  if (currentSource === "catalog" && !catalogSelect.value) {
+    setStatus("Select a breed or upload an STL first.", "err");
+    return;
+  }
+  setBusy(true);
+  setStatus("Generating Blank + Lid and sending to Bambu 3MF Generator…");
+  try {
+    const payloadStr = JSON.stringify(buildPayload());
+    let res = await fetch("/api/deploy-to-3mf-generator", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: payloadStr,
+    });
+    if (res.status === 404) {
+      res = await fetch("/api/deploy-to-3mf-generator", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payloadStr,
+      });
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || res.statusText);
+    }
+    const data = await res.json();
+    statusEl.className = "ok";
+    statusEl.replaceChildren(
+      document.createTextNode(`Sent ${data.blankFilename} + ${data.lidFilename} (${data.sizeMb} MB) to 3MF Generator! `)
+    );
+    if (data.bambu3mfUrl) {
+      const link = document.createElement("a");
+      link.href = data.bambu3mfUrl;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.style.color = "#60a5fa";
+      link.style.fontWeight = "600";
+      link.textContent = "Open in 3MF Generator (:8002) →";
+      statusEl.appendChild(link);
+    }
+  } catch (e) {
+    setStatus(e.message, "err");
+  }
+  setBusy(false);
+}
+
+async function uploadStlFile(file, role) {
+  if (!file) return;
+  setBusy(true);
+  const sizeMb = (file.size / 1e6).toFixed(1);
+  setStatus(`Uploading ${file.name} (${sizeMb} MB, ${role})…`);
+  try {
+    const buf = await file.arrayBuffer();
+    const res = await fetch(`/api/upload?role=${role}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-Filename": encodeURIComponent(file.name),
+      },
+      body: buf,
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (role === "sculpture") {
+      currentSource = "uploaded";
+      catalogSelect.value = "";
+      breedNameInput.value = data.breedName;
+      const strong = document.createElement("strong");
+      strong.textContent = data.filename;
+      const targetEl = $("dropZoneLabel") || $("dropZone");
+      targetEl.replaceChildren(
+        document.createTextNode("Uploaded: "),
+        strong,
+        document.createTextNode(` (${data.tris.toLocaleString()} tris)`)
+      );
+    }
+    setStatus(`Loaded ${data.filename} (${data.tris.toLocaleString()} tris). Generating preview…`, "ok");
+    setBusy(false);
+    if (role === "sculpture") await runPreview();
+    return;
+  } catch (e) {
+    setStatus(e.message, "err");
+  }
+  setBusy(false);
+}
+
+// Slider labels
+$("targetWidth").addEventListener("input", (e) => { $("widthVal").textContent = `${parseFloat(e.target.value).toFixed(1)} mm`; });
+$("wallThickness").addEventListener("input", (e) => { $("wallVal").textContent = `${parseFloat(e.target.value).toFixed(1)} mm`; });
+$("blankScale").addEventListener("input", (e) => { $("scaleVal").textContent = `${Math.round(parseFloat(e.target.value) * 100)}%`; });
+
+catalogSelect.addEventListener("change", () => {
+  if (!catalogSelect.value) return;
+  currentSource = "catalog";
+  const opt = catalogSelect.options[catalogSelect.selectedIndex];
+  breedNameInput.value = opt.dataset.breed || "Custom_Urn";
+  runPreview();
+});
+
+function ensureFileInput() {
+  let inp = $("fileInput");
+  if (!inp) {
+    inp = document.createElement("input");
+    inp.type = "file";
+    inp.id = "fileInput";
+    inp.accept = ".stl,.STL";
+    inp.hidden = true;
+    document.body.appendChild(inp);
+    inp.addEventListener("change", (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (f) uploadStlFile(f, "sculpture");
+    });
+  }
+  return inp;
+}
+
+const dropZone = $("dropZone");
+dropZone.addEventListener("click", () => {
+  const inp = ensureFileInput();
+  inp.value = "";
+  inp.click();
+});
+dropZone.addEventListener("dragover", (e) => { e.preventDefault(); dropZone.classList.add("drag"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag"));
+dropZone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropZone.classList.remove("drag");
+  if (e.dataTransfer.files.length) uploadStlFile(e.dataTransfer.files[0], "sculpture");
+});
+$("fileInput").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (f) uploadStlFile(f, "sculpture");
+});
+
+$("uploadBaseBtn").addEventListener("click", () => { $("baseFileInput").value = ""; $("baseFileInput").click(); });
+$("baseFileInput").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (f) uploadStlFile(f, "base");
+});
+$("uploadLidBtn").addEventListener("click", () => { $("lidFileInput").value = ""; $("lidFileInput").click(); });
+$("lidFileInput").addEventListener("change", (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (f) uploadStlFile(f, "lid");
+});
+
+$("previewBtn").addEventListener("click", runPreview);
+$("dlBlankBtn").addEventListener("click", () => runDownload("blank"));
+$("dlLidBtn").addEventListener("click", () => runDownload("lid"));
+$("dlPlateBtn").addEventListener("click", () => runDownload("plate"));
+$("deployBtn").addEventListener("click", deployToEngraver);
+$("deploy3mfBtn").addEventListener("click", deployTo3mfGenerator);
+
+// Poll startup readiness & load catalog
+setBusy(true);
+(async function init() {
+  try {
+    const status = await (await fetch("/api/status")).json();
+    if (!status.ready) {
+      setTimeout(init, 1000);
+      return;
+    }
+    $("assetBadge").textContent = status.hasRealBase && status.hasRealLid ? "Real Base + Lid Ready" : "Proxy Assets";
+    const cat = await (await fetch("/api/catalog")).json();
+    for (const item of cat.items || []) {
+      const opt = document.createElement("option");
+      opt.value = item.path;
+      opt.dataset.breed = item.breedName;
+      opt.textContent = `${item.label} (${item.sizeMb} MB)`;
+      catalogSelect.appendChild(opt);
+    }
+    setBusy(false);
+    setStatus("Ready. Pick a breed from the catalog or drop a raw STL file to begin.", "ok");
+  } catch {
+    setTimeout(init, 1000);
+  }
+})();
+</script>
+</body>
+</html>

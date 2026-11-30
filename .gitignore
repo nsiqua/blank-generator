@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# 3D models & build outputs (proprietary / large STLs stay out of git)
+*.stl
+*.STL
+*.3mf
+*.3MF
+output/
+
+# Environment & OS / editor
+.env
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

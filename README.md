@@ -1,0 +1,33 @@
+# Pet Urn Blank Generator (`blank-generator`)
+
+Automated local 3D web studio and batch CLI for converting raw pet sculpture STL files into hollowed, base-assembled Pet Urn Blanks (`<Breed>_Complete_Blank.stl`) and matching Screw-Cover Lids (`<Breed>_Lid.stl`), ready for `base-engraver`.
+
+## Features
+- **Automated End-to-End Pipeline:** Normalizes raw sculptures (`100 mm` footprint width by default), detects facial orientation, merges a parametric Model Filler frustum (`60 -> 34.12 × 50 mm`), hollows with `2.0 mm` wall thickness (`Bottom-Through` throat `Ø 55 mm`, main cavity connected component only), and assembles onto `Base with Screw2.stl`.
+- **Synchronized Screw-Cover Lid:** Scales `Bolt Flat (fixed).stl` identically with optional XY thread clearance compensation (`lid_clearance_mm`), and supports standalone Lid or combined Urn + Lid build-plate export.
+- **Interactive Three.js Inspection (`http://127.0.0.1:8001`):**
+  - Drag-and-drop raw `.stl` upload or breed catalog picker.
+  - **Solid**, **X-Ray Cavity**, and live **Cross-Section Cutaway** (X/Y/Z slice plane slider) views.
+  - One-click **Send to Engraver** export directly into `base-engraver/`.
+  - One-click **Send to 3MF Generator (:8002)** export of both `<Breed>_Complete_Blank.stl` and `<Breed>_Lid.stl` directly into `bambu-3mf-generator/models/`.
+- **`BLANKv1` Contract:** Stamps measured ash chamber volume (`cap_ml`), `face_deg`, `body_tris`, and `base_tris` into the 80-byte STL header with deterministic `[Body] -> [Base]` triangle ordering.
+
+## Quick Start
+```powershell
+# Install dependencies (if not already installed)
+pip install -r requirements.txt
+
+# Launch the Web UI (http://localhost:8001)
+python server.py
+
+# Generate Blank + Lid + Combined Plate via CLI
+python generator.py "path/to/Scottish Fold.stl" --out-dir ./output --plate
+
+# Batch-convert an entire breed catalog directory
+python generator.py --batch "C:\Users\Kasutaja\Downloads\PET URNS 1\CAT URNS" --out-dir ./output
+```
+
+## Running Tests
+```powershell
+python -m unittest discover -s tests -v
+```
