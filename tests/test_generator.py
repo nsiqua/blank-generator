@@ -140,7 +140,7 @@ class TestHollowingAndFiller(unittest.TestCase):
             filler_bottom_diam_mm=60.0,
             filler_top_diam_mm=34.12,
             filler_height_mm=50.0,
-            throat_diam_mm=55.0,
+            throat_diam_mm=60.6,
             voxel_pitch_mm=1.0,
             include_filler=True,
         )
@@ -149,12 +149,12 @@ class TestHollowingAndFiller(unittest.TestCase):
         self.assertGreater(res["solid_volume_ml"], res["capacity_ml"])
         self.assertEqual(res["kept_cavity_components"], 1)
 
-        # Verify bottom throat opening at z ~ 0 has inner boundary around R = 27.5 mm and outer R = 30.0 mm
+        # Verify bottom throat opening at z ~ 0 has inner boundary around R = 30.3 mm
         cavity_verts = res["cavity_records"]["v"].reshape(-1, 3)
         near_bottom = cavity_verts[cavity_verts[:, 2] < 1.0]
         self.assertGreater(len(near_bottom), 20)
         r_bot = np.hypot(near_bottom[:, 0], near_bottom[:, 1])
-        self.assertAlmostEqual(float(np.median(r_bot)), 27.5, delta=1.5)
+        self.assertAlmostEqual(float(np.median(r_bot)), 30.3, delta=1.5)
 
         # Verify cavity normals point inward (toward XY centerline for side walls around mid-height)
         cav_tri = res["cavity_records"]["v"]
@@ -515,8 +515,10 @@ class TestServerAPI(unittest.TestCase):
             self.assertEqual(code, 200)
             res = json.loads(body)
             saved = Path(res["savedPath"])
+            saved_lid = Path(res["savedLidPath"])
             self.assertEqual(saved.parent.resolve(), Path(tmpdir).resolve())
             self.assertTrue(saved.exists())
+            self.assertTrue(saved_lid.exists())
 
         # Deploy to temporary mocked bambu-3mf-generator directory (Blank + Lid)
         with tempfile.TemporaryDirectory() as tmp3mf:
@@ -677,6 +679,12 @@ class TestWeightScalingDecimationAndCLI(unittest.TestCase):
                     generator._main()
             self.assertTrue((out_dir / "CliCat_Complete_Blank.stl").exists())
             self.assertTrue((out_dir / "CliCat_Lid.stl").exists())
+
+    def test_net_base_headspace_volume_matches_above_lid_bore(self) -> None:
+        delta_ml = generator.compute_net_base_headspace_ml(10.104, 11.8025, 30.5, has_real_base=True)
+        self.assertGreater(delta_ml, 1.5)
+        self.assertLess(delta_ml, 3.0)
+        self.assertEqual(generator.compute_net_base_headspace_ml(10.104, 11.8025, 30.5, has_real_base=False), 0.0)
 
 
 if __name__ == "__main__":

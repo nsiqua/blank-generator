@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import adaptive_filler
+import cavity_vault
 import generator
 import hollowing
 
@@ -23,23 +24,28 @@ INDEX = Path(__file__).with_name("index.html")
 GEN_FILE = Path(__file__).with_name("generator.py")
 HOL_FILE = Path(__file__).with_name("hollowing.py")
 ADP_FILE = Path(__file__).with_name("adaptive_filler.py")
+CAV_FILE = Path(__file__).with_name("cavity_vault.py")
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 _gen_mtime = GEN_FILE.stat().st_mtime
 _hol_mtime = HOL_FILE.stat().st_mtime
 _adp_mtime = ADP_FILE.stat().st_mtime if ADP_FILE.exists() else 0.0
+_cav_mtime = CAV_FILE.stat().st_mtime if CAV_FILE.exists() else 0.0
 _RELOAD_LOCK = threading.Lock()
 
 
 def _current_generator() -> types.ModuleType:
-    """Hot-reload `adaptive_filler.py`, `hollowing.py`, and `generator.py`, preserving `_ENGINE`."""
-    global _gen_mtime, _hol_mtime, _adp_mtime
+    """Hot-reload `adaptive_filler.py`, `cavity_vault.py`, `hollowing.py`, and `generator.py`, preserving `_ENGINE`."""
+    global _gen_mtime, _hol_mtime, _adp_mtime, _cav_mtime
     with _RELOAD_LOCK:
         g_mtime = GEN_FILE.stat().st_mtime
         h_mtime = HOL_FILE.stat().st_mtime
         a_mtime = ADP_FILE.stat().st_mtime if ADP_FILE.exists() else 0.0
-        if g_mtime != _gen_mtime or h_mtime != _hol_mtime or a_mtime != _adp_mtime:
+        c_mtime = CAV_FILE.stat().st_mtime if CAV_FILE.exists() else 0.0
+        if g_mtime != _gen_mtime or h_mtime != _hol_mtime or a_mtime != _adp_mtime or c_mtime != _cav_mtime:
             cached_engine = generator._ENGINE
             importlib.reload(adaptive_filler)
+            if CAV_FILE.exists():
+                importlib.reload(cavity_vault)
             importlib.reload(hollowing)
             importlib.reload(generator)
             if cached_engine is not None:
@@ -50,7 +56,8 @@ def _current_generator() -> types.ModuleType:
             _gen_mtime = g_mtime
             _hol_mtime = h_mtime
             _adp_mtime = a_mtime
-            print("[server] reloaded adaptive_filler.py + hollowing.py + generator.py")
+            _cav_mtime = c_mtime
+            print("[server] reloaded adaptive_filler.py + cavity_vault.py + hollowing.py + generator.py")
         return generator
 
 
@@ -233,18 +240,43 @@ class Handler(BaseHTTPRequestHandler):
 
             if parsed.path in ("/api/deploy-to-customizer", "/api/deploy-to-engraver"):
                 res = gen.generate_blank(**params, export_mode="blank", preview=False)
+                lid_params = {
+                    **params,
+                    "skip_hollowing": True,
+                    "blank_scale": float(res["metadata"]["blank_scale"]),
+                    "target_weight_kg": None,
+                }
+                res_lid = gen.generate_blank(**lid_params, export_mode="lid", preview=False)
                 safe_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(res["filename"]).name)
+                safe_lid = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(res_lid["filename"]).name)
                 customizer_root = gen.PET_URN_CUSTOMIZER_DIR.resolve()
                 if not customizer_root.exists():
                     return self._error(404, f"Pet Urn Customizer workspace not found at {customizer_root}")
                 dest = (customizer_root / safe_name).resolve()
-                if dest.parent != customizer_root:
+                dest_lid = (customizer_root / safe_lid).resolve()
+                if dest.parent != customizer_root or dest_lid.parent != customizer_root:
                     return self._error(400, "Invalid destination path.")
-                dest.write_bytes(res["stl_bytes"])
+                tmp_blank = dest.with_suffix(".stl.tmp")
+                tmp_lid = dest_lid.with_suffix(".stl.tmp")
+                try:
+                    tmp_lid.write_bytes(res_lid["stl_bytes"])
+                    tmp_blank.write_bytes(res["stl_bytes"])
+                    # Publish Lid first so Customizer hot-scan sees the matching Lid the instant Blank lands
+                    tmp_lid.replace(dest_lid)
+                    tmp_blank.replace(dest)
+                finally:
+                    tmp_lid.unlink(missing_ok=True)
+                    tmp_blank.unlink(missing_ok=True)
+                raw_slug = re.sub(r"[^a-z0-9]+", "_", res["breed_name"].lower()).strip("_") or "custom_urn"
+                breed_id = "cat" if raw_slug in ("domestic_shorthair", "domestic_shorthair_cat") else raw_slug
                 return self._json(200, {
                     "savedPath": str(dest),
+                    "savedLidPath": str(dest_lid),
                     "filename": safe_name,
-                    "sizeMb": round(len(res["stl_bytes"]) / 1e6, 2),
+                    "lidFilename": safe_lid,
+                    "breedId": breed_id,
+                    "customizerUrl": f"http://localhost:8000/?model={urllib.parse.quote(breed_id)}",
+                    "sizeMb": round((len(res["stl_bytes"]) + len(res_lid["stl_bytes"])) / 1e6, 2),
                     "metadata": res["metadata"],
                 })
 

@@ -27,16 +27,16 @@ This application unifies that pipeline into a single local Python + Three.js stu
 - **Pre-Hollowed Bypass:** Optional "Skip Hollowing" toggle for sculptures already hollowed externally.
 - **Mechanical Components:** Auto-loads `Base with Screw2.stl` (from `assets/` or sibling `pet-urn-customizer/`) and `Bolt Flat (fixed).stl` (from `assets/`), with custom STL overrides via UI upload and procedural manifold fallbacks for headless tests.
 
-### 3.2 Paw-Footprint Alignment & Model-Adaptive Underbelly Filler
-- **Paw-Footprint MEC (`footprint_mode="paw_mec"` default):** Centers and uniformly scales the Minimum Enclosing Circle of the lower `12%` support band to `0.92 × target_width_mm` (`Ø 92.0 mm` at default `100.0 mm`, keeping every paw safely on `Base with Screw2.stl`'s `Ø 96.74 mm` flat shelf while allowing snouts/tails to overhang in midair; `"full_bbox"` toggle retained). Grounds `Z_min = 0` and sinks onto the base shelf at `z_sink_mm` (`10.104 mm`).
-- **Model-Adaptive Underbelly Filler (`filler_mode="adaptive"` default):** Synthesizes a watertight 3D underbelly pedestal recessed `1.8 mm` inside the torso/paw silhouette with a `5°` draft angle and `Ø 56 × 1.70 mm` flush base-hole seal collar (manual circular frustum `Ø 60.0 -> Ø 34.12 × 50.0 mm` retained under Advanced settings).
+### 3.2 Spine-Symmetric Paw Alignment & Model-Adaptive Underbelly Filler
+- **Spine-Symmetric Paw Alignment (`footprint_mode="paw_mec"` default):** Centers laterally on the torso's bilateral spine axis (median of 5 mid-torso slice midpoints, immune to curled side tails) and longitudinally on the ground paws/rump (`z <= 0.12 H`), scaling uniformly so `R_paw_max = 0.46 × target_width_mm` (`46.0 mm` at default `100.0 mm`, safely inside `Base with Screw2.stl`'s `R = 48.37 mm` flat shelf while allowing snouts/tails to overhang in midair; `"full_bbox"` toggle retained). Grounds `Z_min = 0` and sinks onto the base shelf at `z_sink_mm` (`10.104 mm`).
+- **Model-Adaptive Underbelly Filler (`filler_mode="adaptive"` default):** Synthesizes a watertight, porcelain-smooth 3D underbelly pedestal from a continuous floating-point SDF (`z <= 0.48 H`, `2.4 mm` 3D recess, `5°` draft), tucked `3.4 mm` behind/inside the `11 mm` corner-filleted ankle footprint (`z ∈ [4, 20] mm`) and finished with volume-preserving Taubin (`λ / μ`) mesh fairing plus a `256`-segment `~50°` contoured basal collar (manual circular frustum `Ø 60.0 -> Ø 34.12 × 50.0 mm` retained under Advanced settings).
 - Automatically estimates facial symmetry azimuth (`detect_face_azimuth_deg`) from ear tips and muzzle protrusion.
 
 ### 3.3 3D SDF "Bottom-Through" Hollowing (`hollowing.py`)
 - Preserves **100% of the exposed exterior sculpture detail untouched**.
 - Voxelizes the merged sculpture + filler onto a 3D grid, runs Euclidean Distance Transform (`scipy.ndimage.distance_transform_edt`), and extracts a smooth 2-manifold inner shell via vectorized Naive SurfaceNets.
 - **Keep Main Cavity Only:** Connected-component labeling (`scipy.ndimage.label`) discards isolated pockets inside ears, paws, or tails.
-- **Adaptive Bottom-Through Throat:** Opens a `Ø 55.0 mm` (`R = 27.5 mm`) throat at `z = 0` on wide models, or automatically narrows into a `2.0 mm`-walled oval throat inside slim breeds while sealing exposed crescents of `Base with Screw2.stl`'s `Ø 53.0 mm` hole flush with the base top shelf.
+- **Unobstructed Circular Bottom-Through Throat:** Opens a clean circular `Ø 54–55 mm` (`R_min >= 26.8 mm > 26.5 mm`) throat across the base seam on both wide and slim breeds, tapering smoothly up into the underbelly chamber with zero internal cavity walls or ledges protruding over `Base with Screw2.stl`'s `Ø 53.0 mm` screw hole.
 
 ### 3.4 Matching Screw-Cover Lid & Export Modes
 - Computes exact internal chamber capacity (`mL` / `fl oz`) and recommended pet live weight (`44.0 mL/kg`).

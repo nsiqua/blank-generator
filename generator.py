@@ -25,10 +25,10 @@ import trimesh
 
 from adaptive_filler import (
     DEFAULT_BASE_TOP_Z_MM,
-    PAW_MEC_HEIGHT_FRAC,
-    PAW_SHELF_RATIO,
+    compute_paw_symmetry_transform,
     min_enclosing_circle,
 )
+from cavity_vault import compute_net_base_headspace_ml
 from hollowing import (
     HollowingError,
     STL_DTYPE,
@@ -68,7 +68,7 @@ DEFAULT_FILLER_MODE = "adaptive"
 DEFAULT_FILLER_BOT_DIAM_MM = 60.0
 DEFAULT_FILLER_TOP_DIAM_MM = 34.12
 DEFAULT_FILLER_HEIGHT_MM = 50.0
-DEFAULT_THROAT_DIAM_MM = 55.0
+DEFAULT_THROAT_DIAM_MM = 60.6
 DEFAULT_VOXEL_PITCH_MM = 0.65
 DEFAULT_PREVIEW_PITCH_MM = 0.90
 BUILD_CENTER_XY = 128.0
@@ -204,13 +204,14 @@ def _manifold_to_records(man: m3d.Manifold, attr: int = 0) -> np.ndarray:
 
 # ---------------------------------------------------------------- Fallback Mechanical Components
 def build_fallback_base_manifold() -> m3d.Manifold:
-    """Build a watertight ring proxy matching `Base with Screw2.stl` dimensions."""
+    """Build a watertight ring proxy matching the upgraded beveled `Base with Screw2.stl` dimensions."""
     profile = np.array([
-        [26.50, -5.797501],
+        [29.78, -5.797501],
         [49.68, -5.797501],
         [49.68, 4.705008],
         [48.383, 6.005008],
-        [26.50, 6.005008],
+        [29.92, 6.005008],
+        [29.78, 5.8625],
     ])
     return m3d.Manifold.revolve(m3d.CrossSection([profile], m3d.FillRule.NonZero), 96)
 
@@ -263,16 +264,13 @@ def normalize_sculpture(
     v_flat = v.reshape(-1, 3)
     used_mec = False
     if footprint_mode == "paw_mec":
-        h_raw = float(v_flat[:, 2].max() - v_flat[:, 2].min())
-        low_pts = v_flat[v_flat[:, 2] <= v_flat[:, 2].min() + PAW_MEC_HEIGHT_FRAC * h_raw, :2]
-        if len(low_pts) >= 3:
-            cx_m, cy_m, r_mec = min_enclosing_circle(low_pts)
-            if r_mec > 1e-9:
-                scale = (PAW_SHELF_RATIO * float(target_width_mm)) / (2.0 * r_mec)
-                v[:, :, 0] = (v[:, :, 0] - cx_m) * scale + offset_x_mm
-                v[:, :, 1] = (v[:, :, 1] - cy_m) * scale + offset_y_mm
-                v[:, :, 2] = (v[:, :, 2] - float(v_flat[:, 2].min())) * scale
-                used_mec = True
+        sym = compute_paw_symmetry_transform(v_flat, target_width_mm)
+        if sym is not None:
+            cx_m, cy_m, scale = sym
+            v[:, :, 0] = (v[:, :, 0] - cx_m) * scale + offset_x_mm
+            v[:, :, 1] = (v[:, :, 1] - cy_m) * scale + offset_y_mm
+            v[:, :, 2] = (v[:, :, 2] - float(v_flat[:, 2].min())) * scale
+            used_mec = True
 
     if not used_mec:
         vmin2, vmax2 = v_flat.min(axis=0), v_flat.max(axis=0)
@@ -551,6 +549,7 @@ class BlankEngine:
         footprint_mode: str = DEFAULT_FOOTPRINT_MODE,
         filler_mode: str = DEFAULT_FILLER_MODE,
         seal_top_mm: float = DEFAULT_SEAL_TOP_MM,
+        wall_thickness_mm: float = DEFAULT_WALL_THICKNESS_MM,
     ) -> tuple[tuple[Any, ...], dict[str, Any]]:
         """Return or compute cached `(normed, face_deg, precomputed_outer)` for the given sculpture & alignment."""
         self._ensure_state()
@@ -561,6 +560,7 @@ class BlankEngine:
         else:
             v_sample = b""
         eff_seal = round(float(seal_top_mm), 4) if include_filler else 0.0
+        eff_wall_collar = round(float(wall_thickness_mm), 4) if (include_filler and eff_seal > 0.05) else 0.0
         outer_key = (
             n_rec,
             v_sample,
@@ -572,6 +572,7 @@ class BlankEngine:
             bool(include_filler),
             str(filler_mode),
             eff_seal,
+            eff_wall_collar,
             round(float(filler_bottom_diam_mm), 4) if filler_mode == "frustum" else 0.0,
             round(float(filler_top_diam_mm), 4) if filler_mode == "frustum" else 0.0,
             round(float(filler_height_mm), 4) if filler_mode == "frustum" else 0.0,
@@ -596,7 +597,7 @@ class BlankEngine:
             r_bot, r_top = filler_bottom_diam_mm * 0.5, filler_top_diam_mm * 0.5
             man_outer = _build_outer_manifold(
                 normed, include_filler, r_bot, r_top, filler_height_mm,
-                filler_mode=filler_mode, seal_top_mm=eff_seal,
+                filler_mode=filler_mode, seal_top_mm=eff_seal, wall_thickness_mm=wall_thickness_mm,
             )
             if man_outer.num_tri() > 0:
                 mesh_o = man_outer.to_mesh()
@@ -927,6 +928,7 @@ def generate_blank(
         footprint_mode=footprint_mode,
         filler_mode=filler_mode,
         seal_top_mm=seal_top_mm,
+        wall_thickness_mm=wall_thickness_mm,
     )
     normed = outer_val["normed"]
     face_deg = outer_val["face_deg"]
@@ -955,7 +957,14 @@ def generate_blank(
             seal_top_mm=seal_top_mm,
         )
         outer_body, cavity_body = hol["outer_records"], hol["cavity_records"]
-        unscaled_cap_ml = hol["capacity_ml"]
+        has_std_base = bool(eng.has_real_base and not base_override)
+        headspace_ml = compute_net_base_headspace_ml(
+            z_sink_mm=z_sink_mm,
+            base_top_z_mm=base_top_z,
+            body_throat_radius_mm=float(hol.get("eff_r_throat_mm", hol["throat_radius_mm"])),
+            has_real_base=has_std_base,
+        )
+        unscaled_cap_ml = max(0.0, float(hol["capacity_ml"]) + headspace_ml)
         solid_vol_ml, wall_vol_ml = hol["solid_volume_ml"], hol["wall_volume_ml"]
         isolated_removed = hol["isolated_pockets_removed"]
         if preview:

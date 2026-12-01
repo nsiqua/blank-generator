@@ -14,28 +14,31 @@ On slim or sloped sculptures it protrudes out of the body. Measured at `Footprin
 - `Base with Screw2.stl` has a fixed `Ø 53.0 mm` opening; some slim dogs' paw spans are narrower than that.
 
 ## Decisions (user-approved)
-1. **Paw-footprint centering & sizing** (`footprint_mode="paw_mec"`, default; `"full_bbox"` kept as a toggle).
-   Minimum Enclosing Circle of the lower `12 %` support band is centered at `(0, 0)` and scaled to
-   `Ø = 0.92 × target_width_mm` (`Ø 92 mm` at default → inside the `Ø 96.7 mm` flat base shelf). Snouts/tails may overhang.
-2. **Adaptive underbelly filler** (`filler_mode="adaptive"`, default; `"frustum"` kept in Advanced).
-   Filler = downward "shadow" of the torso band (`z ≤ 0.58 H`), recessed `1.8 mm` inside the 3D body surface,
-   with a `5°` inward draft per mm of drop + narrow inter-leg cleft bridging, clipped to the recessed convex hull
-   of the ground contact (`z ≤ 15 mm`), a `5×5`-minimum-filtered roof ceiling, and the flat base shelf (`R ≤ 48 mm`).
-   Every filler voxel stays strictly inside the body silhouette and below the local roof → no back/flank protrusion.
-3. **Flush base-hole seal**: `Ø 56 mm` collar for `z_local ∈ [0, base_top − z_sink]` (`1.70 mm`), coplanar with the
-   base's top shelf (`Z = 11.803 mm`), hidden inside the base everywhere except where it seals the hole.
-4. **Adaptive throat**: bottom opening = `Ø throat` circle ∩ points `≥ wall_thickness` inside the body's lower
-   cross-section. Wide breeds keep the full `Ø 55 mm`; slim breeds get a `2 mm`-walled oval.
-5. **Catalog** discovers both `CAT URNS` and `DOG URNS`.
+1. **Spine-symmetric paw centering & sizing** (`footprint_mode="paw_mec"`, default; `"full_bbox"` kept as a toggle).
+   2D grid-deduplicated PCA (`0.04 H .. 0.45 H`) finds the torso spine and bilateral axes; lateral position is centered on
+   the median of 5 mid-torso slice midpoints (preventing curled side tails from shifting `Dachshund`/`Labrador` by `3–5.4 mm`),
+   longitudinal position is centered on the ground paws/rump (`z ≤ 0.12 H`), and uniform scale sets max ground-paw radius to
+   `0.46 × target_width_mm` (`R_paw = 46 mm` at default → inside the `R = 48.37 mm` flat base shelf). Snouts/tails may overhang.
+2. **Smooth, leg-tucked adaptive underbelly filler** (`filler_mode="adaptive"`, default; `"frustum"` kept in Advanced).
+   Built from a continuous floating-point 3D distance field (`0.65 mm` pitch, `z ≤ 0.48 H`, `2.4 mm` 3D body recess, `5°`
+   continuous linear draft) clipped horizontally to an `11 mm` corner-filleted, `3.4 mm` inward-tucked ankle footprint
+   (`z ∈ [4, 20] mm`, skipping protruding toe claws so legs stand cleanly in 3D relief with zero skin bleed-through),
+   faired with 3D Gaussian (`sigma = 1.8`) + 12-iteration volume-preserving Taubin (`λ / μ`) mesh smoothing. Every filler
+   triangle stays strictly inside the body silhouette and below the local roof with porcelain-smooth curved walls.
+3. **Contoured basal collar & unobstructed `Ø 53.0 mm` screw opening**: `R = 30.67 mm` collar across `z_local ≤ seal_top + 1.6 mm`
+   tapering inward above `Z = 13.4 mm` at `~50°` (`slope = 0.85`) into the waist/underbelly, paired with a circular
+   `eff_r_throat = 27.5 mm` throat pad through `seal_top_mm`. Guarantees `R_seam_min ≥ 26.8 mm > 26.50 mm` so zero internal
+   cavity walls or flat ledges protrude into `Base with Screw2.stl`'s `Ø 53.0 mm` bottom opening.
+4. **Catalog** discovers both `CAT URNS` and `DOG URNS`.
 
 ## Components
 | Unit | Change |
 |---|---|
-| `generator.normalize_sculpture` | `footprint_mode`; `adaptive_filler.min_enclosing_circle()` (Welzl on convex hull) |
+| `generator.normalize_sculpture` | `footprint_mode`; `adaptive_filler.compute_paw_symmetry_transform()` |
 | `adaptive_filler.build_adaptive_filler_manifold` | 3D EDT shadow + cleft bridge → SDF → SurfaceNets → manifold |
-| `hollowing._build_outer_manifold` | `filler_mode`, `seal_top_mm` collar |
-| `hollowing._extract_main_cavity_mask` | adaptive 2D throat mask sampled just above `seal_top_mm` |
-| `BlankEngine` caches | keys include `footprint_mode`, `filler_mode`, `seal_top_mm` |
+| `hollowing._build_outer_manifold` | `filler_mode`, contoured `build_seal_collar` (`~50°` bevel) |
+| `hollowing._extract_main_cavity_mask` | circular bottom throat padding through `seal_top_mm` + torso-overlap check |
+| `BlankEngine` caches | keys include `footprint_mode`, `filler_mode`, `seal_top_mm`, `wall_thickness_mm` |
 | `server.py` / `index.html` | `footprintMode`, `fillerMode`; Dog catalog root allow-listed |
 
 ## Error handling

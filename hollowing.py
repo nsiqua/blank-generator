@@ -12,12 +12,13 @@ from scipy.sparse.csgraph import connected_components
 
 from adaptive_filler import (
     BASE_HOLE_RADIUS_MM,
-    DEFAULT_BASE_TOP_Z_MM,
     MIN_THROAT_AREA_MM2,
     build_adaptive_filler_manifold,
     build_seal_collar,
+    compute_central_roof_z_mm,
     keep_largest_mesh_component,
 )
+from cavity_vault import build_smooth_vaulted_cavity_manifold
 
 STL_DTYPE = np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
 MAX_VOXELS = 20_000_000
@@ -55,6 +56,15 @@ def _dedup_float32_vertices(verts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return v_c[first_idx], inv
 
 
+def _hash_sorted_faces(f: np.ndarray) -> np.ndarray:
+    f_s = np.sort(f, axis=1).astype(np.uint64)
+    return (
+        (f_s[:, 0] * np.uint64(0x9E3779B185EBCA87))
+        ^ (f_s[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F))
+        ^ (f_s[:, 2] * np.uint64(0x165667B19E3779F9))
+    )
+
+
 def _repair_component_faces(f_in: np.ndarray) -> np.ndarray:
     """Remove zero-volume folded duplicate fins and flip locally inverted triangles using 64-bit keys."""
     f = f_in.astype(np.int64).copy()
@@ -62,18 +72,10 @@ def _repair_component_faces(f_in: np.ndarray) -> np.ndarray:
         return f
 
     e_u = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
-    e_min = np.minimum(e_u[:, 0], e_u[:, 1]).astype(np.uint64)
-    e_max = np.maximum(e_u[:, 0], e_u[:, 1]).astype(np.uint64)
-    ev64 = (e_min << np.uint64(32)) | e_max
+    ev64 = (np.minimum(e_u[:, 0], e_u[:, 1]).astype(np.uint64) << np.uint64(32)) | np.maximum(e_u[:, 0], e_u[:, 1]).astype(np.uint64)
     _, e_inv, e_counts = np.unique(ev64, return_inverse=True, return_counts=True)
 
-    f_s = np.sort(f, axis=1).astype(np.uint64)
-    fh64 = (
-        (f_s[:, 0] * np.uint64(0x9E3779B185EBCA87))
-        ^ (f_s[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F))
-        ^ (f_s[:, 2] * np.uint64(0x165667B19E3779F9))
-    )
-    _, f_inv, f_counts = np.unique(fh64, return_inverse=True, return_counts=True)
+    _, f_inv, f_counts = np.unique(_hash_sorted_faces(f), return_inverse=True, return_counts=True)
     dup_f_mask = f_counts[f_inv] > 1
     if np.any(dup_f_mask):
         e_per_f = e_inv.reshape(3, len(f))
@@ -414,17 +416,23 @@ def _build_outer_manifold(
     filler_height: float,
     filler_mode: str = "adaptive",
     seal_top_mm: float = 0.0,
+    wall_thickness_mm: float = 2.0,
 ) -> m3d.Manifold:
-    """Build a watertight 2-manifold union of the sculpture, filler, and optional flush base-hole seal."""
+    """Build a watertight 2-manifold union of the sculpture, filler, and contoured basal collar."""
     if filler_mode not in VALID_FILLER_MODES:
         raise HollowingError(f"Filler mode must be one of {VALID_FILLER_MODES}.")
     man_sculpt = repair_records_to_manifold(records)
     if man_sculpt.num_tri() == 0:
         return man_sculpt
     combined = man_sculpt.translate([0.0, 0.0, -0.02])
+    max_bevel_z: float | None = None
+    has_grounded_filler = False
     if include_filler:
         if filler_mode == "adaptive":
             s_rec, s_uv = _manifold_to_records_and_verts(man_sculpt)
+            central_top = compute_central_roof_z_mm(man_sculpt)
+            if central_top is not None:
+                max_bevel_z = central_top - 3.0
             man_filler = build_adaptive_filler_manifold(
                 s_rec,
                 voxelize_fn=_voxelize_solid_interior,
@@ -437,6 +445,7 @@ def _build_outer_manifold(
             )
             if man_filler.num_tri() > 0:
                 combined = combined + man_filler
+                has_grounded_filler = True
         else:
             slope = (r_top - r_bot) / max(filler_height, 1e-6)
             z_ext = 0.2
@@ -449,7 +458,13 @@ def _build_outer_manifold(
             ).translate([0.0, 0.0, -z_ext])
             combined = combined + man_filler
         if seal_top_mm > 0.05:
-            combined = combined + build_seal_collar(seal_top_mm)
+            use_bevel = (filler_mode == "adaptive") and has_grounded_filler and (max_bevel_z is not None)
+            combined = combined + build_seal_collar(
+                seal_top_mm,
+                wall_thickness_mm=wall_thickness_mm,
+                include_bevel=use_bevel,
+                max_bevel_z_mm=max_bevel_z,
+            )
     cut_box = m3d.Manifold.cube([600.0, 600.0, 60.0], center=True).translate([0.0, 0.0, -30.0])
     return (combined - cut_box).as_original()
 
@@ -489,34 +504,46 @@ def _extract_main_cavity_mask(
     r_throat: float,
     voxel_pitch_mm: float,
     seal_top_mm: float = 0.0,
-) -> tuple[np.ndarray, int]:
-    """Compute inward EDT with adaptive bottom throat padding and retain only the main cavity."""
+) -> tuple[np.ndarray, int, np.ndarray]:
+    """Compute inward EDT with adaptive bottom throat padding and retain only the main cavity.
+
+    When sealed onto the real base (`seal_top_mm > 0`), the throat widens downward at exactly 45 deg
+    (`r_floor(z) = r_throat + (seal_top_mm - z)`) so the body's bottom face rests fully on the base's
+    45-deg beveled stop-ring and never forms a flat downward-facing ledge over the base opening.
+    """
     pad_z = int(math.ceil(wall_thickness_mm / voxel_pitch_mm)) + 4
     padded_interior = np.zeros((shape[0], shape[1], shape[2] + pad_z), dtype=bool)
     padded_interior[:, :, pad_z:] = solid_interior
 
-    # Sample the body cross-section just above any flush base-hole seal collar so slim models
-    # keep >= wall_thickness_mm side walls while leaving exposed collar crescents solid.
-    if seal_top_mm > 0.05:
-        z_ref_mm = seal_top_mm + max(0.85 * voxel_pitch_mm, 0.65)
-        z_ref = min(max(z0_idx + 2, int(np.searchsorted(zs, z_ref_mm))), shape[2] - 1)
-    else:
-        z_ref = min(z0_idx + 2, shape[2] - 1)
+    # Verify upper sculpture torso actually overlaps the base opening when a tall sculpture is offset
+    if seal_top_mm > 0.05 and float(zs[-1]) > seal_top_mm + 22.0 and np.any(solid_interior):
+        z_upper = min(shape[2] - 1, int(np.searchsorted(zs, seal_top_mm + 18.0)))
+        upper_over_hole = solid_interior[:, :, z_upper:].any(axis=2) & (r2_xy <= (BASE_HOLE_RADIUS_MM ** 2))
+        if float(upper_over_hole.sum()) * (voxel_pitch_mm ** 2) < MIN_THROAT_AREA_MM2:
+            raise HollowingError(
+                "The sculpture's torso does not align over the base opening enough for a bottom-through chamber. "
+                "Try enabling 'Center & Size by Paw Footprint', adjusting Offset X/Y, or increasing Footprint Width."
+            )
 
+    z_wide = min(max(z0_idx + 2, int(np.searchsorted(zs, seal_top_mm + 8.0))), shape[2] - 1)
     full_pad_circle = r2_xy <= ((r_throat + wall_thickness_mm) ** 2)
-    body_covers_full = bool(np.any(full_pad_circle) and np.all(solid[:, :, z_ref][full_pad_circle]))
-    eff_r_throat = r_throat if (seal_top_mm <= 0.05 or body_covers_full) else min(r_throat, BASE_HOLE_RADIUS_MM - 0.5)
+    body_covers_full = bool(np.any(full_pad_circle) and np.all(solid[:, :, z_wide][full_pad_circle]))
+    if seal_top_mm <= 0.05:
+        eff_r_throat = r_throat
+    elif body_covers_full:
+        eff_r_throat = max(r_throat, BASE_HOLE_RADIUS_MM + 0.55)
+    else:
+        eff_r_throat = max(min(r_throat, BASE_HOLE_RADIUS_MM + 1.0), BASE_HOLE_RADIUS_MM + 0.55)
 
-    throat_pad_xy = solid_interior[:, :, z_ref] & (r2_xy <= ((eff_r_throat + wall_thickness_mm) ** 2))
-    inward_xy = ndi.distance_transform_edt(throat_pad_xy) * voxel_pitch_mm
-    min_inward_mm = wall_thickness_mm if body_covers_full else (wall_thickness_mm + 0.55 * voxel_pitch_mm)
-    open_throat_xy = inward_xy >= min_inward_mm
-    if float(open_throat_xy.sum()) * (voxel_pitch_mm ** 2) < MIN_THROAT_AREA_MM2 and np.any(solid_interior):
-        raise HollowingError(
-            "The sculpture's lower body does not cover the base opening enough for a bottom-through throat. "
-            "Try enabling 'Center & Size by Paw Footprint', adjusting Offset X/Y, or increasing Footprint Width."
-        )
-    padded_interior[:, :, : pad_z + z_ref + 1] = throat_pad_xy[:, :, None]
+    z_pad_top = min(
+        shape[2],
+        max(z0_idx + 2, int(np.searchsorted(zs, seal_top_mm + 0.25)) + 1) if seal_top_mm > 0.05 else z0_idx + 2,
+    )
+    z_pad_ref = min(z0_idx + 1, shape[2] - 1)
+    cone_extra = max(0.0, float(seal_top_mm)) if seal_top_mm > 0.05 else 0.0
+    pad_r = eff_r_throat + cone_extra + wall_thickness_mm
+    throat_pad = solid[:, :, z_pad_ref : z_pad_ref + 1] & (r2_xy[:, :, None] <= (pad_r ** 2))
+    padded_interior[:, :, : pad_z + z_pad_top] = throat_pad
 
     if np.any(padded_interior):
         ax_x = np.where(padded_interior.any(axis=(1, 2)))[0]
@@ -535,9 +562,11 @@ def _extract_main_cavity_mask(
     dist_mm[:, :, :z0_idx] = -1.0
 
     cavity_raw = dist_mm >= wall_thickness_mm
-    floor_top_mm = max(wall_thickness_mm, seal_top_mm) + 0.5 * voxel_pitch_mm
+    floor_top_mm = max(wall_thickness_mm, seal_top_mm)
     floor_z = (zs >= 0.0) & (zs <= floor_top_mm)
-    cavity_raw[:, :, floor_z] &= (r2_xy[:, :, None] <= (eff_r_throat ** 2)) & open_throat_xy[:, :, None]
+    r_floor = eff_r_throat + np.clip(cone_extra - zs, 0.0, None)
+    floor_ok = r2_xy[:, :, None] <= (r_floor[None, None, :] ** 2)
+    cavity_raw[:, :, floor_z] &= floor_ok[:, :, floor_z]
     cavity_raw[:, :, :z0_idx] = False
 
     labels, n_comp = ndi.label(cavity_raw, structure=ndi.generate_binary_structure(3, 1))
@@ -547,57 +576,36 @@ def _extract_main_cavity_mask(
         z_throat = min(z0_idx + 1, shape[2] - 1)
         throat_labels = labels[:, :, z_throat][r2_xy <= eff_r_throat ** 2]
         throat_labels = throat_labels[throat_labels > 0]
-        if len(throat_labels) > 0:
-            main_label = int(np.bincount(throat_labels).argmax())
-        else:
-            counts = np.bincount(labels.ravel())
-            counts[0] = 0
-            main_label = int(counts.argmax())
+        if len(throat_labels) == 0:
+            raise HollowingError(
+                "The chamber has no bottom-through opening over the base hole. "
+                "Enable Model Filler or adjust Offset X/Y and Footprint Mode."
+            )
+        main_label = int(np.bincount(throat_labels).argmax())
         if main_label > 0:
             kept_mask = labels == main_label
             isolated_removed = max(0, int(n_comp - 1))
-    return kept_mask, isolated_removed
+    return kept_mask, isolated_removed, dist_mm
 
 
 def _remove_grid_checkerboards(ins: np.ndarray) -> np.ndarray:
     """Eliminate 2x2 diagonal voxel checkerboards so SurfaceNets is strictly 2-manifold."""
     out = ins.copy()
     for _ in range(6):
-        c_xy = (
-            (out[:-1, :-1, :] == out[1:, 1:, :])
-            & (out[:-1, 1:, :] == out[1:, :-1, :])
-            & (out[:-1, :-1, :] != out[:-1, 1:, :])
-        )
-        c_xz = (
-            (out[:-1, :, :-1] == out[1:, :, 1:])
-            & (out[:-1, :, 1:] == out[1:, :, :-1])
-            & (out[:-1, :, :-1] != out[:-1, :, 1:])
-        )
-        c_yz = (
-            (out[:, :-1, :-1] == out[:, 1:, 1:])
-            & (out[:, :-1, 1:] == out[:, 1:, :-1])
-            & (out[:, :-1, :-1] != out[:, :-1, 1:])
-        )
+        c_xy = (out[:-1, :-1, :] == out[1:, 1:, :]) & (out[:-1, 1:, :] == out[1:, :-1, :]) & (out[:-1, :-1, :] != out[:-1, 1:, :])
+        c_xz = (out[:-1, :, :-1] == out[1:, :, 1:]) & (out[:-1, :, 1:] == out[1:, :, :-1]) & (out[:-1, :, :-1] != out[:-1, :, 1:])
+        c_yz = (out[:, :-1, :-1] == out[:, 1:, 1:]) & (out[:, :-1, 1:] == out[:, 1:, :-1]) & (out[:, :-1, :-1] != out[:, :-1, 1:])
         if not (np.any(c_xy) or np.any(c_xz) or np.any(c_yz)):
             break
         if np.any(c_xy):
             ix, iy, iz = np.where(c_xy)
-            out[ix, iy, iz] = False
-            out[ix + 1, iy + 1, iz] = False
-            out[ix + 1, iy, iz] = False
-            out[ix, iy + 1, iz] = False
+            out[ix, iy, iz] = out[ix + 1, iy + 1, iz] = out[ix + 1, iy, iz] = out[ix, iy + 1, iz] = False
         if np.any(c_xz):
             ix, iy, iz = np.where(c_xz)
-            out[ix, iy, iz] = False
-            out[ix + 1, iy, iz + 1] = False
-            out[ix + 1, iy, iz] = False
-            out[ix, iy, iz + 1] = False
+            out[ix, iy, iz] = out[ix + 1, iy, iz + 1] = out[ix + 1, iy, iz] = out[ix, iy, iz + 1] = False
         if np.any(c_yz):
             ix, iy, iz = np.where(c_yz)
-            out[ix, iy, iz] = False
-            out[ix, iy + 1, iz + 1] = False
-            out[ix, iy + 1, iz] = False
-            out[ix, iy, iz + 1] = False
+            out[ix, iy, iz] = out[ix, iy + 1, iz + 1] = out[ix, iy + 1, iz] = out[ix, iy, iz + 1] = False
     return out
 
 
@@ -605,43 +613,6 @@ def _clear_3d_border(arr: np.ndarray, val: Any) -> None:
     arr[0, :, :] = arr[-1, :, :] = val
     arr[:, 0, :] = arr[:, -1, :] = val
     arr[:, :, 0] = arr[:, :, -1] = val
-
-
-def _build_closed_cavity_manifold(
-    kept_mask: np.ndarray,
-    z0_idx: int,
-    origin: np.ndarray,
-    voxel_pitch_mm: float,
-) -> m3d.Manifold:
-    """Build a closed 2-manifold cavity plug extending slightly below z=0 using a tight cropped 3D ROI."""
-    if not np.any(kept_mask):
-        return m3d.Manifold()
-    kept_closed = kept_mask.copy()
-    z_throat_slice = min(z0_idx + 1, kept_mask.shape[2] - 1)
-    kept_closed[:, :, 1 : z_throat_slice + 1] = kept_mask[:, :, z_throat_slice : z_throat_slice + 1]
-    _clear_3d_border(kept_closed, False)
-
-    ax_x = np.where(kept_closed.any(axis=(1, 2)))[0]
-    ax_y = np.where(kept_closed.any(axis=(0, 2)))[0]
-    ax_z = np.where(kept_closed.any(axis=(0, 1)))[0]
-    if len(ax_x) == 0 or len(ax_y) == 0 or len(ax_z) == 0:
-        return m3d.Manifold()
-
-    x0, x1 = max(0, int(ax_x[0]) - 5), min(kept_closed.shape[0], int(ax_x[-1]) + 6)
-    y0, y1 = max(0, int(ax_y[0]) - 5), min(kept_closed.shape[1], int(ax_y[-1]) + 6)
-    z0, z1 = max(0, int(ax_z[0]) - 5), min(kept_closed.shape[2], int(ax_z[-1]) + 6)
-
-    sub_kept = kept_closed[x0:x1, y0:y1, z0:z1].copy()
-    _clear_3d_border(sub_kept, False)
-    sub_origin = origin + np.array([x0, y0, z0], dtype=np.float64) * voxel_pitch_mm
-
-    raw_sdf = (ndi.distance_transform_edt(sub_kept) - ndi.distance_transform_edt(~sub_kept)) * voxel_pitch_mm
-    smooth_sdf = ndi.gaussian_filter(raw_sdf, sigma=0.6)
-    _clear_3d_border(smooth_sdf, -10.0)
-    inside_smooth = _remove_grid_checkerboards(smooth_sdf > 0.0)
-
-    cav_rec = extract_surface_nets(inside_smooth, smooth_sdf, sub_origin, voxel_pitch_mm, invert_normals=False)
-    return repair_records_to_manifold(cav_rec).as_original()
 
 
 def _clean_float32_slivers(
@@ -667,20 +638,12 @@ def _clean_float32_slivers(
     for _ in range(3):
         if len(f) == 0:
             break
-        f_s = np.sort(f, axis=1).astype(np.uint64)
-        fh64 = (
-            (f_s[:, 0] * np.uint64(0x9E3779B185EBCA87))
-            ^ (f_s[:, 1] * np.uint64(0xC2B2AE3D27D4EB4F))
-            ^ (f_s[:, 2] * np.uint64(0x165667B19E3779F9))
-        )
-        _, f_inv, f_counts = np.unique(fh64, return_inverse=True, return_counts=True)
+        _, f_inv, f_counts = np.unique(_hash_sorted_faces(f), return_inverse=True, return_counts=True)
         dup = f_counts[f_inv] > 1
         if not np.any(dup):
             break
         e_u = np.vstack([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
-        e_min = np.minimum(e_u[:, 0], e_u[:, 1]).astype(np.uint64)
-        e_max = np.maximum(e_u[:, 0], e_u[:, 1]).astype(np.uint64)
-        ev64 = (e_min << np.uint64(32)) | e_max
+        ev64 = (np.minimum(e_u[:, 0], e_u[:, 1]).astype(np.uint64) << np.uint64(32)) | np.maximum(e_u[:, 0], e_u[:, 1]).astype(np.uint64)
         _, e_inv, e_counts = np.unique(ev64, return_inverse=True, return_counts=True)
         e_per_f = e_inv.reshape(3, len(f))
         drop = np.zeros(len(f), dtype=bool)
@@ -743,8 +706,9 @@ def hollow_sculpture_with_filler(
     filler_mode: str = "adaptive",
     seal_top_mm: float = 0.0,
     precomputed_outer: tuple[m3d.Manifold, np.ndarray, np.ndarray | None] | None = None,
+    vault_roof: bool = True,
 ) -> dict[str, Any]:
-    """Merge sculpture with adaptive/frustum filler and subtract a bottom-through 2-manifold cavity."""
+    """Merge sculpture with adaptive/frustum filler and subtract a smooth, self-supporting bottom-through cavity."""
     _validate_hollow_params(
         wall_thickness_mm, filler_bottom_diam_mm, filler_top_diam_mm,
         filler_height_mm, throat_diam_mm, voxel_pitch_mm, filler_mode=filler_mode,
@@ -761,7 +725,7 @@ def hollow_sculpture_with_filler(
     else:
         man_outer = _build_outer_manifold(
             records, include_filler, r_bot, r_top, filler_height_mm,
-            filler_mode=filler_mode, seal_top_mm=eff_seal_top,
+            filler_mode=filler_mode, seal_top_mm=eff_seal_top, wall_thickness_mm=wall_thickness_mm,
         )
         if man_outer.num_tri() > 0:
             outer_surf_rec, outer_unique_verts = _manifold_to_records_and_verts(man_outer)
@@ -776,11 +740,23 @@ def hollow_sculpture_with_filler(
     solid, solid_interior, r2_xy = _voxelize_solid_interior(
         outer_surf_rec, origin, voxel_pitch_mm, shape, xs, ys, z0_idx, unique_verts=outer_unique_verts
     )
-    kept_mask, isolated_removed = _extract_main_cavity_mask(
+    kept_mask, isolated_removed, dist_mm = _extract_main_cavity_mask(
         solid, solid_interior, r2_xy, zs, z0_idx, shape,
         wall_thickness_mm, r_throat, voxel_pitch_mm, seal_top_mm=eff_seal_top,
     )
-    man_cav = _build_closed_cavity_manifold(kept_mask, z0_idx, origin, voxel_pitch_mm)
+    man_cav = build_smooth_vaulted_cavity_manifold(
+        kept_mask,
+        dist_mm,
+        z0_idx,
+        seal_top_mm=eff_seal_top,
+        wall_thickness_mm=wall_thickness_mm,
+        origin=origin,
+        voxel_pitch_mm=voxel_pitch_mm,
+        remove_checkerboards_fn=_remove_grid_checkerboards,
+        surface_nets_fn=extract_surface_nets,
+        repair_manifold_fn=repair_records_to_manifold,
+        vault_roof=vault_roof,
+    )
 
     if man_outer.num_tri() > 0 and man_cav.num_tri() > 0:
         man_hollow = man_outer - man_cav
@@ -809,4 +785,5 @@ def hollow_sculpture_with_filler(
         "kept_cavity_components": 1 if np.any(kept_mask) else 0,
         "isolated_pockets_removed": isolated_removed,
         "throat_radius_mm": r_cav_bot,
+        "eff_r_throat_mm": float(r_cav_bot),
     }
