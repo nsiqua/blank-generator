@@ -8,11 +8,13 @@
 ## 1. Codebase Map
 | File | Role | Key Responsibilities |
 |---|---|---|
-| `hollowing.py` | 3D Voxelization & SurfaceNets Engine | Triangle rasterization, solid hole filling, `-0.5 * pitch` calibrated EDT hollowing, single main-cavity connected-component filtering, bottom-cap throat clipping, parametric filler skirt generation, and vectorized Naive SurfaceNets extraction. |
-| `generator.py` | Core Blank & Lid Pipeline + Batch CLI | STL loading/recomputing normals, sculpture normalization (`normalize_sculpture`), ear/muzzle symmetry detection (`detect_face_azimuth_deg`), `BLANKv1` header formatting/parsing, base/lid transforms, `BlankEngine` singleton, and CLI/batch runner. |
-| `server.py` | Local HTTP Server (`:8001`) | Serves `index.html`, readiness/catalog metadata, binary STL uploads, tagged preview STLs, full-resolution STL downloads, deployment to `pet-urn-customizer` (`/api/deploy-to-customizer`), and deployment of Blank + Lid to `bambu-3mf-generator` (`/api/deploy-to-3mf-generator`). Hot-reloads `generator.py` while preserving `_ENGINE`. |
-| `index.html` | Single-Page 3D Studio | Dark-mode UI with breed catalog + drag-drop STL upload, hollowing/alignment/lid controls, live capacity readouts, and Three.js Solid / X-Ray / Cross-Section cutaway viewport. |
-| `tests/test_generator.py` | Automated Test Suite | Unit and HTTP integration tests covering normalization, SDF hollowing, pocket removal, `BLANKv1` partition contract, lid scaling/clearance, and server API endpoints. |
+| `adaptive_filler.py` | Adaptive Filler & Paw MEC | Exact Welzl Minimum Enclosing Circle (`min_enclosing_circle`), 3D recessed torso-shadow + inter-leg cleft underbelly filler (`build_adaptive_filler_manifold`), and flush `Ø 56 mm` base-hole seal collar (`build_seal_collar`). |
+| `hollowing.py` | 3D Voxelization & SurfaceNets Engine | Triangle rasterization, solid hole filling, EDT hollowing with adaptive slim-body throat (`_extract_main_cavity_mask`), single main-cavity connected-component filtering, `adaptive` / `frustum` outer union, and vectorized SurfaceNets extraction. |
+| `generator.py` | Core Blank & Lid Pipeline + Batch CLI | STL loading/recomputing normals, `paw_mec` / `full_bbox` sculpture normalization (`normalize_sculpture`), ear/muzzle symmetry detection (`detect_face_azimuth_deg`), `BLANKv1` header formatting/parsing, `CAT URNS` + `DOG URNS` catalog discovery, `BlankEngine` singleton, and CLI/batch runner. |
+| `server.py` | Local HTTP Server (`:8001`) | Serves `index.html`, readiness/catalog metadata, binary STL uploads, tagged preview STLs, full-resolution STL downloads, deployment to `pet-urn-customizer` (`/api/deploy-to-customizer`), and deployment of Blank + Lid to `bambu-3mf-generator` (`/api/deploy-to-3mf-generator`). Hot-reloads `adaptive_filler.py`, `hollowing.py`, and `generator.py` while preserving `_ENGINE`. |
+| `index.html` | Single-Page 3D Studio | Dark-mode UI with Cat/Dog breed catalog + drag-drop STL upload, paw-footprint & adaptive-filler controls, live capacity readouts, and Three.js Solid / X-Ray / Cross-Section cutaway viewport. |
+| `tests/test_generator.py` | Core Test Suite | Unit and HTTP integration tests covering normalization, SDF hollowing, pocket removal, `BLANKv1` partition contract, lid scaling/clearance, and server API endpoints. |
+| `tests/test_adaptive_filler.py` | Adaptive Filler Test Suite | Unit and integration tests covering Welzl MEC, paw-footprint centering, zero-protrusion adaptive filler on sloped/slim dogs, flush base-hole collar, adaptive throat wall thickness, and Dog catalog API routes. |
 
 ---
 

@@ -79,8 +79,18 @@ class TestStlParsingAndNormalization(unittest.TestCase):
         shifted = raw.copy()
         shifted["v"] += np.array([15.0, -8.0, 4.0], dtype=np.float32)
 
-        normed, info = generator.normalize_sculpture(
+        # Default `paw_mec` scales the ground paw enclosing circle to 0.92 * target_width_mm (92 mm)
+        normed_mec, info_mec = generator.normalize_sculpture(
             shifted, target_width_mm=100.0, yaw_deg=0.0, offset_x_mm=0.0, offset_y_mm=0.0
+        )
+        verts_mec = normed_mec["v"].reshape(-1, 3)
+        self.assertAlmostEqual(float(verts_mec[:, 2].min()), 0.0, places=4)
+        self.assertAlmostEqual(float(np.ptp(verts_mec[:, 0])), 92.0, delta=0.25)
+
+        # Explicit `full_bbox` scales overall XY bounding span to exact target_width_mm (100 mm)
+        normed, info = generator.normalize_sculpture(
+            shifted, target_width_mm=100.0, yaw_deg=0.0, offset_x_mm=0.0, offset_y_mm=0.0,
+            footprint_mode="full_bbox",
         )
         verts = normed["v"].reshape(-1, 3)
         vmin = verts.min(axis=0)
@@ -356,7 +366,8 @@ class TestBlankAndLidAssembly(unittest.TestCase):
             export_mode="lid",
         )
         dims = res_blank["metadata"]["dimensions_mm"]
-        self.assertAlmostEqual(dims[0], 100.0 * scale, delta=0.5)
+        # Under default paw_mec (92 mm paw footprint), outer base diameter (99.36 mm) defines overall XY span
+        self.assertAlmostEqual(dims[0], 99.36 * scale, delta=0.5)
 
         lid_loaded = generator.load_stl_records(res_lid["stl_bytes"])
         lv = lid_loaded["v"].reshape(-1, 3)

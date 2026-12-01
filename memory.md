@@ -1,8 +1,8 @@
 # Project Memory (`memory.md`)
 
-> **Last Updated:** 2026-11-17  
+> **Last Updated:** 2026-12-01  
 > **Repository:** `blank-generator` (Pet Urn Blank Generator)  
-> **Status:** Active MVP (Local Web Studio on `:8001` + Batch CLI)
+> **Status:** Active (Adaptive Underbelly Filler + Paw-Footprint MEC + Cat/Dog Catalog on `:8001` & Batch CLI)
 
 ---
 
@@ -34,3 +34,9 @@
    - **64-Bit Integer Topology Hashing:** Replaced all 12-byte/16-byte/24-byte `np.void` `np.unique` sorts in `repair_records_to_manifold`, `_repair_component_faces`, and `_clean_float32_slivers` with 64-bit integer SIMD radix sorts (`_dedup_float32_vertices`, `(e_min << 32) | e_max`, and 64-bit face hashes), accelerating vertex/edge/face topology passes by `3.5x–4x` while preserving original vertex ordering when no duplicates exist.
    - **Tight Cropped 3D ROI Cavity Extraction:** `_build_closed_cavity_manifold` crops the 3D voxel grid to the tight bounding box of `kept_closed` (`+5` voxels margin) before running the dual 3D Euclidean Distance Transforms and Gaussian smoothing, cutting cavity extraction time by `3.6x` (`3.5s -> 0.96s`) with identical output.
    - **2-Stage Memoization Cache (`_outer_cache` & `_hollow_cache`):** `BlankEngine` caches the normalized sculpture and repaired outer manifold (`_outer_cache`, independent of `voxel_pitch_mm` and `preview`) as well as the hollowed body (`_hollow_cache`). Generating a full-resolution `0.65 mm` export right after a `1.2 mm` preview reuses the outer manifold directly (skipping the 2M-triangle normalization, mesh repair, and filler CSG union), and subsequent exports (**Download Lid**, **Download Plate**, **Send to Customizer**, **Send to 3MF Generator**) complete in `< 0.5–1.5s`.
+
+6. **Model-Adaptive Underbelly Filler, Paw-Footprint MEC & Slim-Breed Base Seal (`adaptive_filler.py`, `hollowing.py`, `generator.py`):**
+   - **Paw-Footprint MEC (`footprint_mode="paw_mec"` default):** Computes Welzl's exact Minimum Enclosing Circle on the lower `12%` support band (`z <= 0.12 H`), centers `(cx, cy)` at `(0, 0)`, and scales uniformly to `0.92 * target_width_mm` (`Ø 92 mm` at default `100 mm`), keeping all paws inside `Base with Screw2.stl`'s `Ø 96.74 mm` flat top shelf while allowing long snouts/tails (`Dachshund`, `German Shepherd`, `Doberman`) to overhang naturally in midair (`"full_bbox"` retained as an optional mode).
+   - **3D Torso-Shadow & Cleft-Bridging Filler (`filler_mode="adaptive"` default):** Derives the underbelly pedestal directly from the sculpture's 3D solid (`z <= 0.58 H`, recessed `>= 1.8 mm` inside the 3D surface and XY silhouette, projected downward with a `5°` draft angle, bridged across narrow inter-leg clefts, clipped to the recessed ground-paw convex hull and a `5×5`-minimum-filtered roof ceiling). Guarantees `0` voxels outside the 2D silhouette or above the roof across all 30 Cat & Dog sculptures (`"frustum"` retained in Advanced settings).
+   - **Flush `Ø 56 × 1.70 mm` Base-Hole Seal & Adaptive Throat:** Unions a `R = 28.0 mm` collar (`z_local ∈ [-0.2, base_top_z - z_sink_mm]`) coplanar with the base's flat top shelf (`Z_blank = 11.803 mm`, `1.32 mm` above the `8.78 mm` screw lid) and derives `throat_pad_xy` from `solid_interior` just above the collar (`z_ref`), preserving the full `Ø 55 mm` circular throat on wide models and narrowing into a `>= 2.0 mm`-walled oval throat inside slim breeds (`Cane Corso`, `Doberman`, `Dachshund`).
+   - **Multi-Catalog Discovery (`CATALOG_ROOTS`):** Scans both `CAT URNS` and `DOG URNS` (`5–165 MB` raw sculptures, excluding pre-assembled `> 165 MB` blanks/customer urns). Automatically inherited by `bulk-3mf-generator (:8003)`.

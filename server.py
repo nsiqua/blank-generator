@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import adaptive_filler
 import generator
 import hollowing
 
@@ -21,20 +22,24 @@ HOST, PORT = "127.0.0.1", 8001
 INDEX = Path(__file__).with_name("index.html")
 GEN_FILE = Path(__file__).with_name("generator.py")
 HOL_FILE = Path(__file__).with_name("hollowing.py")
+ADP_FILE = Path(__file__).with_name("adaptive_filler.py")
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024
 _gen_mtime = GEN_FILE.stat().st_mtime
 _hol_mtime = HOL_FILE.stat().st_mtime
+_adp_mtime = ADP_FILE.stat().st_mtime if ADP_FILE.exists() else 0.0
 _RELOAD_LOCK = threading.Lock()
 
 
 def _current_generator() -> types.ModuleType:
-    """Hot-reload `hollowing.py` and `generator.py` if modified on disk, preserving cached `_ENGINE`."""
-    global _gen_mtime, _hol_mtime
+    """Hot-reload `adaptive_filler.py`, `hollowing.py`, and `generator.py`, preserving `_ENGINE`."""
+    global _gen_mtime, _hol_mtime, _adp_mtime
     with _RELOAD_LOCK:
         g_mtime = GEN_FILE.stat().st_mtime
         h_mtime = HOL_FILE.stat().st_mtime
-        if g_mtime != _gen_mtime or h_mtime != _hol_mtime:
+        a_mtime = ADP_FILE.stat().st_mtime if ADP_FILE.exists() else 0.0
+        if g_mtime != _gen_mtime or h_mtime != _hol_mtime or a_mtime != _adp_mtime:
             cached_engine = generator._ENGINE
+            importlib.reload(adaptive_filler)
             importlib.reload(hollowing)
             importlib.reload(generator)
             if cached_engine is not None:
@@ -44,17 +49,23 @@ def _current_generator() -> types.ModuleType:
             generator._ENGINE = cached_engine
             _gen_mtime = g_mtime
             _hol_mtime = h_mtime
-            print("[server] reloaded hollowing.py + generator.py")
+            _adp_mtime = a_mtime
+            print("[server] reloaded adaptive_filler.py + hollowing.py + generator.py")
         return generator
 
 
-def _resolve_allowed_catalog_path(gen: types.ModuleType, raw_path: str | None) -> Path | None:
+def _resolve_allowed_catalog_path(gen: types.ModuleType, raw_path: Any) -> Path | None:
     if not raw_path:
         return None
-    p = Path(raw_path).resolve()
+    if not isinstance(raw_path, str) or "\x00" in raw_path:
+        raise gen.GeneratorError("Invalid catalog path.")
+    try:
+        p = Path(raw_path).resolve()
+    except (OSError, ValueError) as exc:
+        raise gen.GeneratorError("Invalid catalog path.") from exc
     allowed_roots = [
         (gen.WORKSPACE_DIR / "models").resolve(),
-        gen.CATALOG_ROOT.resolve(),
+        *(r.resolve() for r in getattr(gen, "CATALOG_ROOTS", (gen.CATALOG_ROOT,))),
     ]
     if not any(root == p or root in p.parents for root in allowed_roots):
         raise gen.GeneratorError("Catalog path is outside allowed model directories.")
@@ -68,7 +79,7 @@ def _extract_params(gen: types.ModuleType, payload: dict[str, Any]) -> dict[str,
     source = payload.get("source", "uploaded")
     catalog_path = payload.get("catalogPath")
     resolved_cat = _resolve_allowed_catalog_path(gen, catalog_path) if source == "catalog" else None
-    default_breed, sculp_rec = gen.get_engine().get_sculpture(
+    default_breed, sculp_rec = eng.get_sculpture(
         source, str(resolved_cat) if resolved_cat else None
     )
 
@@ -83,12 +94,14 @@ def _extract_params(gen: types.ModuleType, payload: dict[str, Any]) -> dict[str,
         "sculpture_records": sculp_rec,
         "breed_name": breed_name,
         "target_width_mm": float(payload.get("targetWidthMm", gen.DEFAULT_TARGET_WIDTH_MM)),
+        "footprint_mode": str(payload.get("footprintMode", gen.DEFAULT_FOOTPRINT_MODE)),
         "yaw_deg": float(payload.get("yawDeg", 0.0)),
         "offset_x_mm": float(payload.get("offsetXMm", 0.0)),
         "offset_y_mm": float(payload.get("offsetYMm", 0.0)),
         "z_sink_mm": float(payload.get("zSinkMm", gen.DEFAULT_Z_SINK_MM)),
         "wall_thickness_mm": float(payload.get("wallThicknessMm", gen.DEFAULT_WALL_THICKNESS_MM)),
         "include_filler": bool(payload.get("includeFiller", True)),
+        "filler_mode": str(payload.get("fillerMode", gen.DEFAULT_FILLER_MODE)),
         "filler_bottom_diam_mm": float(payload.get("fillerBottomDiamMm", gen.DEFAULT_FILLER_BOT_DIAM_MM)),
         "filler_top_diam_mm": float(payload.get("fillerTopDiamMm", gen.DEFAULT_FILLER_TOP_DIAM_MM)),
         "filler_height_mm": float(payload.get("fillerHeightMm", gen.DEFAULT_FILLER_HEIGHT_MM)),
@@ -166,8 +179,10 @@ class Handler(BaseHTTPRequestHandler):
                 "bambu3mfDir": str(gen.BAMBU_3MF_GEN_DIR),
                 "defaults": {
                     "targetWidthMm": gen.DEFAULT_TARGET_WIDTH_MM,
+                    "footprintMode": gen.DEFAULT_FOOTPRINT_MODE,
                     "zSinkMm": gen.DEFAULT_Z_SINK_MM,
                     "wallThicknessMm": gen.DEFAULT_WALL_THICKNESS_MM,
+                    "fillerMode": gen.DEFAULT_FILLER_MODE,
                     "fillerBottomDiamMm": gen.DEFAULT_FILLER_BOT_DIAM_MM,
                     "fillerTopDiamMm": gen.DEFAULT_FILLER_TOP_DIAM_MM,
                     "fillerHeightMm": gen.DEFAULT_FILLER_HEIGHT_MM,

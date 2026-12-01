@@ -203,8 +203,12 @@
       </div>
     </div>
     <label class="check-row">
+      <input type="checkbox" id="pawFootprint" checked>
+      <span>Center &amp; Size by Paw Footprint (snout/tail may overhang)</span>
+    </label>
+    <label class="check-row">
       <input type="checkbox" id="includeFiller" checked>
-      <span>Merge Parametric Model Filler (60 → 34.1 × 50 mm)</span>
+      <span>Merge Adaptive Underbelly Filler (+ Base-Hole Seal)</span>
     </label>
     <label class="check-row">
       <input type="checkbox" id="skipHollowing">
@@ -239,7 +243,14 @@
           <input type="number" id="throatDiam" min="35" max="60" step="0.5" value="55.0">
         </div>
       </div>
-      <div class="row3">
+      <div>
+        <label for="fillerMode">Filler Shape Mode</label>
+        <select id="fillerMode">
+          <option value="adaptive" selected>Adaptive Underbelly Pedestal (Auto)</option>
+          <option value="frustum">Manual Circular Frustum (Legacy)</option>
+        </select>
+      </div>
+      <div class="row3" id="frustumDimsRow" style="display:none;">
         <div>
           <label for="fillerBot">Filler Bot Ø</label>
           <input type="number" id="fillerBot" min="40" max="80" step="1" value="60">
@@ -574,10 +585,12 @@ function buildPayload(extra = {}) {
     catalogPath: currentSource === "catalog" ? catalogSelect.value : null,
     breedName: breedNameInput.value.trim() || "Custom_Urn",
     targetWidthMm: parseFloat($("targetWidth").value),
+    footprintMode: $("pawFootprint").checked ? "paw_mec" : "full_bbox",
     wallThicknessMm: parseFloat($("wallThickness").value),
     blankScale: parseFloat($("blankScale").value),
     lidClearanceMm: parseFloat($("lidClearance").value),
     includeFiller: $("includeFiller").checked,
+    fillerMode: $("fillerMode").value,
     skipHollowing: $("skipHollowing").checked,
     yawDeg: parseFloat($("yawDeg").value) || 0,
     offsetXMm: parseFloat($("offsetX").value) || 0,
@@ -794,6 +807,9 @@ async function uploadStlFile(file, role) {
 $("targetWidth").addEventListener("input", (e) => { $("widthVal").textContent = `${parseFloat(e.target.value).toFixed(1)} mm`; });
 $("wallThickness").addEventListener("input", (e) => { $("wallVal").textContent = `${parseFloat(e.target.value).toFixed(1)} mm`; });
 $("blankScale").addEventListener("input", (e) => { $("scaleVal").textContent = `${Math.round(parseFloat(e.target.value) * 100)}%`; });
+$("fillerMode").addEventListener("change", (e) => {
+  $("frustumDimsRow").style.display = e.target.value === "frustum" ? "grid" : "none";
+});
 
 catalogSelect.addEventListener("change", () => {
   if (!catalogSelect.value) return;

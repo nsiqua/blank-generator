@@ -15,6 +15,7 @@ import re
 import struct
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -22,9 +23,16 @@ import manifold3d as m3d
 import numpy as np
 import trimesh
 
+from adaptive_filler import (
+    DEFAULT_BASE_TOP_Z_MM,
+    PAW_MEC_HEIGHT_FRAC,
+    PAW_SHELF_RATIO,
+    min_enclosing_circle,
+)
 from hollowing import (
     HollowingError,
     STL_DTYPE,
+    VALID_FILLER_MODES,
     _build_outer_manifold,
     extract_surface_nets,
     hollow_sculpture_with_filler,
@@ -37,6 +45,8 @@ PET_URN_CUSTOMIZER_DIR = WORKSPACE_DIR.parent / "pet-urn-customizer"
 BASE_ENGRAVER_DIR = PET_URN_CUSTOMIZER_DIR
 BAMBU_3MF_GEN_DIR = WORKSPACE_DIR.parent / "bambu-3mf-generator"
 CATALOG_ROOT = Path(r"C:\Users\Kasutaja\Downloads\PET URNS 1\CAT URNS")
+DOG_CATALOG_ROOT = Path(r"C:\Users\Kasutaja\Downloads\PET URNS 1\DOG URNS")
+CATALOG_ROOTS: tuple[Path, ...] = (CATALOG_ROOT, DOG_CATALOG_ROOT)
 
 DEFAULT_BASE_CANDIDATES = (
     WORKSPACE_DIR / "assets" / "Base with Screw2.stl",
@@ -49,8 +59,12 @@ DEFAULT_LID_CANDIDATES = (
 )
 
 DEFAULT_TARGET_WIDTH_MM = 100.0
+DEFAULT_FOOTPRINT_MODE = "paw_mec"
+VALID_FOOTPRINT_MODES = ("paw_mec", "full_bbox")
 DEFAULT_Z_SINK_MM = 10.104
+DEFAULT_SEAL_TOP_MM = round(DEFAULT_BASE_TOP_Z_MM - DEFAULT_Z_SINK_MM, 4)
 DEFAULT_WALL_THICKNESS_MM = 2.0
+DEFAULT_FILLER_MODE = "adaptive"
 DEFAULT_FILLER_BOT_DIAM_MM = 60.0
 DEFAULT_FILLER_TOP_DIAM_MM = 34.12
 DEFAULT_FILLER_HEIGHT_MM = 50.0
@@ -214,14 +228,19 @@ def normalize_sculpture(
     yaw_deg: float = 0.0,
     offset_x_mm: float = 0.0,
     offset_y_mm: float = 0.0,
+    footprint_mode: str = DEFAULT_FOOTPRINT_MODE,
 ) -> tuple[np.ndarray, dict[str, Any]]:
-    """Center XY at (0,0), ground Z_min at 0.0, uniformly scale max XY span to target_width_mm."""
+    """Ground Z_min at 0.0, align XY, and scale by paw enclosing circle (`paw_mec`) or full bbox (`full_bbox`)."""
     if len(records) == 0:
         raise GeneratorError("Sculpture mesh contains no triangles.")
+    if not all(math.isfinite(x) for x in (target_width_mm, yaw_deg, offset_x_mm, offset_y_mm)):
+        raise GeneratorError("Alignment and sizing parameters must be finite numbers.")
     if not (50.0 <= target_width_mm <= 250.0):
         raise GeneratorError("Target footprint width must be between 50 mm and 250 mm.")
     if abs(offset_x_mm) > 50.0 or abs(offset_y_mm) > 50.0:
         raise GeneratorError("XY offset must be within [-50, +50] mm.")
+    if footprint_mode not in VALID_FOOTPRINT_MODES:
+        raise GeneratorError(f"Footprint mode must be one of {VALID_FOOTPRINT_MODES}.")
 
     v = records["v"].astype(np.float64).copy()
     vmin, vmax = v.reshape(-1, 3).min(axis=0), v.reshape(-1, 3).max(axis=0)
@@ -234,9 +253,6 @@ def normalize_sculpture(
     v[:, :, 1] -= (vmin[1] + vmax[1]) * 0.5
     v[:, :, 2] -= vmin[2]
 
-    scale = float(target_width_mm) / max_xy
-    v *= scale
-
     if abs(yaw_deg) > 1e-6:
         rad = math.radians(yaw_deg)
         c, s = math.cos(rad), math.sin(rad)
@@ -245,10 +261,31 @@ def normalize_sculpture(
         v[:, :, 1] = s * vx + c * vy
 
     v_flat = v.reshape(-1, 3)
-    vmin2, vmax2 = v_flat.min(axis=0), v_flat.max(axis=0)
-    v[:, :, 0] -= (vmin2[0] + vmax2[0]) * 0.5 - offset_x_mm
-    v[:, :, 1] -= (vmin2[1] + vmax2[1]) * 0.5 - offset_y_mm
-    v[:, :, 2] -= vmin2[2]
+    used_mec = False
+    if footprint_mode == "paw_mec":
+        h_raw = float(v_flat[:, 2].max() - v_flat[:, 2].min())
+        low_pts = v_flat[v_flat[:, 2] <= v_flat[:, 2].min() + PAW_MEC_HEIGHT_FRAC * h_raw, :2]
+        if len(low_pts) >= 3:
+            cx_m, cy_m, r_mec = min_enclosing_circle(low_pts)
+            if r_mec > 1e-9:
+                scale = (PAW_SHELF_RATIO * float(target_width_mm)) / (2.0 * r_mec)
+                v[:, :, 0] = (v[:, :, 0] - cx_m) * scale + offset_x_mm
+                v[:, :, 1] = (v[:, :, 1] - cy_m) * scale + offset_y_mm
+                v[:, :, 2] = (v[:, :, 2] - float(v_flat[:, 2].min())) * scale
+                used_mec = True
+
+    if not used_mec:
+        vmin2, vmax2 = v_flat.min(axis=0), v_flat.max(axis=0)
+        span2_xy = float(max(vmax2[0] - vmin2[0], vmax2[1] - vmin2[1]))
+        if span2_xy <= 1e-9:
+            raise GeneratorError("Sculpture XY bounding span is degenerate.")
+        scale = float(target_width_mm) / span2_xy
+        v *= scale
+        vf2 = v.reshape(-1, 3)
+        vmin3, vmax3 = vf2.min(axis=0), vf2.max(axis=0)
+        v[:, :, 0] -= (vmin3[0] + vmax3[0]) * 0.5 - offset_x_mm
+        v[:, :, 1] -= (vmin3[1] + vmax3[1]) * 0.5 - offset_y_mm
+        v[:, :, 2] -= vmin3[2]
 
     out = np.zeros(len(records), dtype=STL_DTYPE)
     out["v"] = v.astype(np.float32)
@@ -256,6 +293,7 @@ def normalize_sculpture(
     new_span = out["v"].reshape(-1, 3).max(axis=0) - out["v"].reshape(-1, 3).min(axis=0)
     return out, {
         "scale_applied": scale,
+        "footprint_mode": footprint_mode,
         "raw_span": [float(x) for x in span],
         "scaled_span": [float(x) for x in new_span],
     }
@@ -510,6 +548,9 @@ class BlankEngine:
         filler_top_diam_mm: float,
         filler_height_mm: float,
         need_manifold: bool = True,
+        footprint_mode: str = DEFAULT_FOOTPRINT_MODE,
+        filler_mode: str = DEFAULT_FILLER_MODE,
+        seal_top_mm: float = DEFAULT_SEAL_TOP_MM,
     ) -> tuple[tuple[Any, ...], dict[str, Any]]:
         """Return or compute cached `(normed, face_deg, precomputed_outer)` for the given sculpture & alignment."""
         self._ensure_state()
@@ -519,6 +560,7 @@ class BlankEngine:
             v_sample = bytes(sculpture_records["v"][sample_idx].tobytes())
         else:
             v_sample = b""
+        eff_seal = round(float(seal_top_mm), 4) if include_filler else 0.0
         outer_key = (
             n_rec,
             v_sample,
@@ -526,10 +568,13 @@ class BlankEngine:
             round(float(yaw_deg), 4),
             round(float(offset_x_mm), 4),
             round(float(offset_y_mm), 4),
+            str(footprint_mode),
             bool(include_filler),
-            round(float(filler_bottom_diam_mm), 4),
-            round(float(filler_top_diam_mm), 4),
-            round(float(filler_height_mm), 4),
+            str(filler_mode),
+            eff_seal,
+            round(float(filler_bottom_diam_mm), 4) if filler_mode == "frustum" else 0.0,
+            round(float(filler_top_diam_mm), 4) if filler_mode == "frustum" else 0.0,
+            round(float(filler_height_mm), 4) if filler_mode == "frustum" else 0.0,
         )
         with self._lock:
             if self._outer_cache_key == outer_key and self._outer_cache_val is not None:
@@ -543,12 +588,16 @@ class BlankEngine:
             yaw_deg=yaw_deg,
             offset_x_mm=offset_x_mm,
             offset_y_mm=offset_y_mm,
+            footprint_mode=footprint_mode,
         )
         face_deg = detect_face_azimuth_deg(normed)
         precomputed_outer = None
         if need_manifold:
             r_bot, r_top = filler_bottom_diam_mm * 0.5, filler_top_diam_mm * 0.5
-            man_outer = _build_outer_manifold(normed, include_filler, r_bot, r_top, filler_height_mm)
+            man_outer = _build_outer_manifold(
+                normed, include_filler, r_bot, r_top, filler_height_mm,
+                filler_mode=filler_mode, seal_top_mm=eff_seal,
+            )
             if man_outer.num_tri() > 0:
                 mesh_o = man_outer.to_mesh()
                 outer_unique_verts = np.asarray(mesh_o.vert_properties, dtype=np.float32)[:, :3]
@@ -583,14 +632,19 @@ class BlankEngine:
         throat_diam_mm: float,
         voxel_pitch_mm: float,
         include_filler: bool,
+        filler_mode: str = DEFAULT_FILLER_MODE,
+        seal_top_mm: float = DEFAULT_SEAL_TOP_MM,
     ) -> dict[str, Any]:
         """Return or compute cached hollowing output for `(outer_key, wall, throat, pitch)`."""
         self._ensure_state()
+        eff_seal = round(float(seal_top_mm), 4) if include_filler else 0.0
         h_key = (
             outer_key,
             round(float(wall_thickness_mm), 4),
             round(float(throat_diam_mm), 4),
             round(float(voxel_pitch_mm), 4),
+            str(filler_mode),
+            eff_seal,
         )
         with self._lock:
             if h_key in self._hollow_cache:
@@ -609,6 +663,8 @@ class BlankEngine:
                 throat_diam_mm=throat_diam_mm,
                 voxel_pitch_mm=voxel_pitch_mm,
                 include_filler=include_filler,
+                filler_mode=filler_mode,
+                seal_top_mm=eff_seal,
                 precomputed_outer=outer_val.get("precomputed_outer"),
             )
             hol["outer_preview_records"] = None
@@ -653,29 +709,48 @@ def get_engine(load_real_assets: bool = True) -> BlankEngine:
         return _ENGINE
 
 
-def scan_catalog(catalog_root: Path = CATALOG_ROOT) -> list[dict[str, Any]]:
-    """Discover raw breed sculpture STLs inside `catalog_root` and local `models/`."""
+def scan_catalog(catalog_root: Path | Sequence[Path] | None = None) -> list[dict[str, Any]]:
+    """Discover raw Cat & Dog breed sculpture STLs inside `catalog_root` (or `CATALOG_ROOTS`) and `models/`."""
     items: list[dict[str, Any]] = []
-    skip_tokens = ("complete", "blank", "shelled", "hollow", "merged", "base", "bolt", "nut", "filler", "adapter")
-    for root in (WORKSPACE_DIR / "models", catalog_root):
+    skip_tokens = (
+        "complete", "blank", "shelled", "hollow", "merged", "base", "bolt",
+        "nut", "filler", "adapter", "client", "bijoux", "large size", "_urn_",
+    )
+    if catalog_root is None:
+        roots: list[Path] = [WORKSPACE_DIR / "models", *CATALOG_ROOTS]
+    elif isinstance(catalog_root, (str, Path)):
+        roots = [WORKSPACE_DIR / "models", Path(catalog_root)]
+    else:
+        roots = [WORKSPACE_DIR / "models", *(Path(p) for p in catalog_root)]
+
+    seen_paths: set[str] = set()
+    for root in roots:
         if not root.exists():
             continue
+        root_upper = root.name.upper()
+        species_prefix = "Dog — " if "DOG" in root_upper else ("Cat — " if "CAT" in root_upper else "")
         for stl_path in sorted(root.rglob("*.stl")):
-            if any(tok in stl_path.stem.lower() for tok in skip_tokens):
+            resolved_str = str(stl_path.resolve())
+            if resolved_str in seen_paths:
+                continue
+            stem_low = stl_path.stem.lower()
+            if any(tok in stem_low for tok in skip_tokens):
                 continue
             try:
                 size_mb = stl_path.stat().st_size / 1e6
             except OSError:
                 continue
-            if size_mb < 5.0:
+            if size_mb < 5.0 or size_mb > 165.0:
                 continue
+            seen_paths.add(resolved_str)
             folder_label = (
                 stl_path.parent.parent.name
-                if stl_path.parent.name.lower() == "working files"
+                if stl_path.parent.name.lower() in ("working files", "working_files")
                 else stl_path.parent.name
             )
+            prefix = "" if folder_label.lower().startswith(("cat", "dog")) else species_prefix
             items.append({
-                "label": f"{folder_label} — {stl_path.name}",
+                "label": f"{prefix}{folder_label} — {stl_path.name}",
                 "breedName": stl_path.stem.replace(" ", "_"),
                 "path": str(stl_path),
                 "sizeMb": round(size_mb, 1),
@@ -687,6 +762,8 @@ def scan_catalog(catalog_root: Path = CATALOG_ROOT) -> list[dict[str, Any]]:
 def _validate_generation_params(export_mode: str, blank_scale: float, z_sink_mm: float, lid_clearance_mm: float) -> None:
     if export_mode not in ("blank", "lid", "plate"):
         raise GeneratorError(f"Unsupported export_mode: {export_mode}")
+    if not all(math.isfinite(x) for x in (blank_scale, z_sink_mm, lid_clearance_mm)):
+        raise GeneratorError("Scale, Z-sink, and clearance parameters must be finite numbers.")
     if not (0.1 <= blank_scale <= 3.0):
         raise GeneratorError("Blank scale must be between 0.1 and 3.0.")
     if not (-20.0 <= z_sink_mm <= 40.0):
@@ -791,12 +868,14 @@ def generate_blank(
     lid_records: np.ndarray | None = None,
     breed_name: str = "Custom_Urn",
     target_width_mm: float = DEFAULT_TARGET_WIDTH_MM,
+    footprint_mode: str = DEFAULT_FOOTPRINT_MODE,
     yaw_deg: float = 0.0,
     offset_x_mm: float = 0.0,
     offset_y_mm: float = 0.0,
     z_sink_mm: float = DEFAULT_Z_SINK_MM,
     wall_thickness_mm: float = DEFAULT_WALL_THICKNESS_MM,
     include_filler: bool = True,
+    filler_mode: str = DEFAULT_FILLER_MODE,
     filler_bottom_diam_mm: float = DEFAULT_FILLER_BOT_DIAM_MM,
     filler_top_diam_mm: float = DEFAULT_FILLER_TOP_DIAM_MM,
     filler_height_mm: float = DEFAULT_FILLER_HEIGHT_MM,
@@ -811,6 +890,10 @@ def generate_blank(
 ) -> dict[str, Any]:
     """Run the full Blank + Lid generation pipeline and return STL bytes + metadata."""
     _validate_generation_params(export_mode, blank_scale, z_sink_mm, lid_clearance_mm)
+    if footprint_mode not in VALID_FOOTPRINT_MODES:
+        raise GeneratorError(f"Footprint mode must be one of {VALID_FOOTPRINT_MODES}.")
+    if filler_mode not in VALID_FILLER_MODES:
+        raise GeneratorError(f"Filler mode must be one of {VALID_FILLER_MODES}.")
     if sculpture_records is None:
         if sculpture_path is None:
             raise GeneratorError("No sculpture mesh or path provided.")
@@ -825,7 +908,10 @@ def generate_blank(
             eng.uploaded_lid[1] if eng.uploaded_lid is not None else eng.lid_records
         )
         base_override = base_records is not None or eng.uploaded_base is not None
-    base_z_shift = float(-raw_base["v"][:, :, 2].min())
+    base_vz = raw_base["v"][:, :, 2]
+    base_z_shift = float(-base_vz.min())
+    base_top_z = float(base_vz.max()) + base_z_shift
+    seal_top_mm = max(0.0, base_top_z - float(z_sink_mm))
 
     outer_key, outer_val = eng.get_or_build_outer(
         sculpture_records=sculpture_records,
@@ -838,6 +924,9 @@ def generate_blank(
         filler_top_diam_mm=filler_top_diam_mm,
         filler_height_mm=filler_height_mm,
         need_manifold=not skip_hollowing,
+        footprint_mode=footprint_mode,
+        filler_mode=filler_mode,
+        seal_top_mm=seal_top_mm,
     )
     normed = outer_val["normed"]
     face_deg = outer_val["face_deg"]
@@ -862,6 +951,8 @@ def generate_blank(
             throat_diam_mm=throat_diam_mm,
             voxel_pitch_mm=pitch,
             include_filler=include_filler,
+            filler_mode=filler_mode,
+            seal_top_mm=seal_top_mm,
         )
         outer_body, cavity_body = hol["outer_records"], hol["cavity_records"]
         unscaled_cap_ml = hol["capacity_ml"]
@@ -1009,6 +1100,8 @@ def _main() -> None:
     parser.add_argument("--out-dir", type=Path, default=WORKSPACE_DIR / "output", help="Output directory for generated STLs.")
     parser.add_argument("--wall", type=float, default=DEFAULT_WALL_THICKNESS_MM, help="Wall thickness in mm (default 2.0).")
     parser.add_argument("--width", type=float, default=DEFAULT_TARGET_WIDTH_MM, help="Target XY footprint width in mm (default 100.0).")
+    parser.add_argument("--footprint-mode", choices=VALID_FOOTPRINT_MODES, default=DEFAULT_FOOTPRINT_MODE, help="Footprint centering & sizing mode (default paw_mec).")
+    parser.add_argument("--filler-mode", choices=VALID_FILLER_MODES, default=DEFAULT_FILLER_MODE, help="Filler geometry mode (default adaptive).")
     parser.add_argument("--pitch", type=float, default=DEFAULT_VOXEL_PITCH_MM, help="Voxel pitch in mm (default 0.65).")
     parser.add_argument("--scale", type=float, default=1.0, help="Uniform blank & lid scale factor (default 1.0).")
     parser.add_argument("--lid-clearance", type=float, default=0.0, help="Radial XY lid clearance offset in mm.")
@@ -1031,6 +1124,7 @@ def _main() -> None:
         for mode in (("blank", "lid", "plate") if args.plate else ("blank", "lid")):
             res = generate_blank(
                 sculpture_records=rec, breed_name=breed, target_width_mm=args.width,
+                footprint_mode=args.footprint_mode, filler_mode=args.filler_mode,
                 wall_thickness_mm=args.wall, voxel_pitch_mm=args.pitch,
                 blank_scale=args.scale, lid_clearance_mm=args.lid_clearance, export_mode=mode,
             )
